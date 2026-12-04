@@ -304,43 +304,112 @@ def _parse_fpocket_descriptors(info_text: str) -> dict[int, dict]:
 # Ligand prep (SMILES -> PDBQT via NCI CACTUS + Open Babel)
 # ---------------------------------------------------------------------------
 
-def smiles_to_pdbqt(smiles: str) -> str:
-    """Convert SMILES to PDBQT via NCI CACTUS (3D SDF) + Open Babel.
+def _rdkit_smiles_to_sdf(smiles: str) -> bytes:
+    """Build a deterministic, hydrogenated 3D SDF locally from an isomeric SMILES.
 
-    CACTUS intermittently serves rate-limit/error pages instead of the
-    structure; validate the payload and retry with backoff before giving up.
+    ETKDG embeds a chemically valid conformer while preserving the stereochemistry
+    encoded in the input SMILES. MMFF94s is used when parameters are available;
+    a valid embedded conformer is retained if minimisation does not converge.
     """
-    url = f"https://cactus.nci.nih.gov/chemical/structure/{quote(smiles, safe='')}/file?format=sdf&get3d=true"
-    last_error: Exception | None = None
+    from rdkit import Chem
+    from rdkit.Chem import AllChem
+
+    molecule = Chem.MolFromSmiles(smiles)
+    if molecule is None:
+        raise ValueError("The ligand SMILES is invalid or cannot be parsed by RDKit.")
+
+    molecule = Chem.AddHs(molecule)
+    params = AllChem.ETKDGv3()
+    params.randomSeed = 0xF00D
+    params.useRandomCoords = False
+    embed_status = AllChem.EmbedMolecule(molecule, params)
+    if embed_status != 0 or molecule.GetNumConformers() == 0:
+        raise RuntimeError("RDKit ETKDG could not generate a 3D conformer for this ligand.")
+
+    # Optimisation is best-effort: some valid molecules lack MMFF parameters.
+    try:
+        if AllChem.MMFFHasAllMoleculeParams(molecule):
+            AllChem.MMFFOptimizeMolecule(molecule, mmffVariant="MMFF94s", maxIters=500)
+        elif AllChem.UFFHasAllMoleculeParams(molecule):
+            AllChem.UFFOptimizeMolecule(molecule, maxIters=500)
+    except Exception:
+        # Keep the successfully embedded coordinates; Open Babel still validates
+        # and converts the resulting SDF before it can reach AutoDock Vina.
+        pass
+
+    block = Chem.MolToMolBlock(molecule, confId=0)
+    if not block or "V2000" not in block and "V3000" not in block:
+        raise RuntimeError("RDKit did not produce a valid molfile block.")
+    return (block.rstrip() + "\n$$$$\n").encode("utf-8")
+
+
+def smiles_to_pdbqt(smiles: str) -> str:
+    """Convert SMILES to PDBQT, preferring CACTUS and falling back to local RDKit.
+
+    CACTUS is an optional remote conformer source, not a required dependency.
+    A 404, timeout, malformed response, or failed remote conversion falls back
+    to a deterministic RDKit ETKDG conformer followed by Open Babel conversion.
+    """
+    from rdkit import Chem
+
+    if not isinstance(smiles, str) or not smiles.strip():
+        raise ValueError("A non-empty ligand SMILES string is required.")
+    if Chem.MolFromSmiles(smiles) is None:
+        raise ValueError("The ligand SMILES is invalid or cannot be parsed by RDKit.")
+
+    failures: list[str] = []
+    url = (
+        "https://cactus.nci.nih.gov/chemical/structure/"
+        f"{quote(smiles, safe='')}/file?format=sdf&get3d=true"
+    )
+
+    # Try the remote conformer source first. A 404 is a non-retryable
+    # identifier-resolution failure, so proceed directly to the local fallback.
     for attempt in range(3):
         if attempt:
-            time.sleep(10 * attempt)
+            time.sleep(2 * attempt)
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-            # fixed CACTUS host; user SMILES is percent-encoded into the path
-            sdf_bytes = urllib.request.urlopen(req, timeout=30).read()  # nosemgrep
-        except Exception as e:
-            last_error = e
-            continue
+            req = urllib.request.Request(url, headers={"User-Agent": "BioNexus/1.0"})
+            with urllib.request.urlopen(req, timeout=20) as response:  # nosemgrep
+                sdf_bytes = response.read()
+            head = sdf_bytes[:4096].lstrip().lower()
+            if not (b"v2000" in head or b"v3000" in head or b"$$$$" in sdf_bytes):
+                raise RuntimeError(
+                    f"CACTUS returned non-SDF content ({len(sdf_bytes)} bytes)"
+                )
+            with tempfile.NamedTemporaryFile(suffix=".sdf", delete=False, mode="wb") as f:
+                f.write(sdf_bytes)
+                sdf_path = f.name
+            try:
+                return _sdf_to_pdbqt(sdf_path)
+            finally:
+                os.unlink(sdf_path)
+        except urllib.error.HTTPError as exc:
+            failures.append(f"CACTUS HTTP {exc.code}")
+            if exc.code == 404:
+                break
+        except Exception as exc:
+            failures.append(f"CACTUS {type(exc).__name__}: {str(exc)[:200]}")
 
-        head = sdf_bytes[:4096].lstrip().lower()
-        looks_like_sdf = b"v2000" in head or b"v3000" in head or b"$$$$" in sdf_bytes
-        if not looks_like_sdf:
-            last_error = RuntimeError(
-                f"CACTUS returned non-SDF content ({len(sdf_bytes)} bytes)"
-            )
-            continue
-
+    # Local conformer generation makes docking independent of CACTUS uptime
+    # and of whether the resolver recognises a complex stereochemical SMILES.
+    sdf_path = None
+    try:
+        sdf_bytes = _rdkit_smiles_to_sdf(smiles)
         with tempfile.NamedTemporaryFile(suffix=".sdf", delete=False, mode="wb") as f:
             f.write(sdf_bytes)
             sdf_path = f.name
-
-        try:
-            return _sdf_to_pdbqt(sdf_path)
-        finally:
+        return _sdf_to_pdbqt(sdf_path)
+    except Exception as exc:
+        failures.append(f"RDKit fallback {type(exc).__name__}: {str(exc)[:300]}")
+        raise RuntimeError(
+            f"Could not prepare ligand from SMILES. "
+            f"CACTUS attempts: {'; '.join(failures[:-1]) or 'unavailable'}. "
+            f"Local RDKit fallback failed: {failures[-1]}"
+        ) from exc
+    finally:
+        if sdf_path and os.path.isfile(sdf_path):
             os.unlink(sdf_path)
-
-    raise RuntimeError(f"Failed to get 3D structure from CACTUS for {smiles!r}: {last_error}")
 
 
 def _sdf_to_pdbqt(sdf_path: str) -> str:

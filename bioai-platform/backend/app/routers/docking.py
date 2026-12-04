@@ -156,9 +156,9 @@ def _engines_manifest(obabel_version: str, rdkit_version: str, vina_version: str
         },
         {
             "role": "ligand_3d",
-            "engine": "NCI CACTUS",
-            "version": "",
-            "note": "3D SDF from SMILES (get3d=true, retried over rate limits)",
+            "engine": "NCI CACTUS / RDKit ETKDG",
+            "version": rdkit_version,
+            "note": "CACTUS 3D SDF preferred; local RDKit ETKDG conformer with MMFF94s (or UFF) optimisation is used when the remote resolver or conversion is unavailable",
         },
         {
             "role": "ligand_prep",

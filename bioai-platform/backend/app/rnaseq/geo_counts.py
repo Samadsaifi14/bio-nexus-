@@ -770,21 +770,40 @@ def parse_matrix(payload: bytes, filename: str, samples: list[dict]) -> dict:
     gene_ids: set[str] = set()
     rows: list[list[str]] = []
     sums = [0] * len(sample_indices)
+    inferred_annotation_width: int | None = None
+    extra_annotation_rows = 0
     for line_number, row in enumerate(reader, 2):
         if not row or all(not field.strip() for field in row):
             continue
-        if len(row) != len(header):
-            raise GeoCountsError(f"Row {line_number} has {len(row)} fields; expected {len(header)}.")
         gene = row[0].strip()
         if not gene or gene in gene_ids:
             raise GeoCountsError(f"Row {line_number} has a missing or duplicate gene identifier.")
         gene_ids.add(gene)
+        surplus = len(row) - len(header)
+        if surplus < 0:
+            raise GeoCountsError(f"Row {line_number} has {len(row)} fields; expected {len(header)}.")
+        if surplus:
+            if surplus > 3 or inferred_annotation_width not in {None, surplus}:
+                raise GeoCountsError(
+                    f"Row {line_number} has {len(row)} fields; expected {len(header)}. "
+                    "The extra columns are not a consistent gene-annotation prefix."
+                )
+            annotation_values = row[1:1 + surplus]
+            if any(not value.strip() or re.fullmatch(r"\d+", value.strip()) for value in annotation_values):
+                raise GeoCountsError(
+                    f"Row {line_number} has extra fields that cannot be safely identified as gene annotations."
+                )
+            inferred_annotation_width = surplus
+            extra_annotation_rows += 1
+            count_values = row[-len(sample_indices):]
+        else:
+            count_values = [row[column_index] for column_index in sample_indices]
         values = []
-        for index, column_index in enumerate(sample_indices):
-            value = row[column_index].strip()
+        for index, value in enumerate(count_values):
+            value = value.strip()
             if not re.fullmatch(r"\d+", value):
                 raise GeoCountsError(
-                    f"Column {header[column_index]} has a non-integer or missing value at row {line_number}. "
+                    f"Column {header[sample_indices[index]]} has a non-integer or missing value at row {line_number}. "
                     "This file may contain normalized expression or an unrecognized annotation column; "
                     "DESeq2 requires raw non-negative integer sample counts."
                 )
@@ -816,7 +835,11 @@ def parse_matrix(payload: bytes, filename: str, samples: list[dict]) -> dict:
         "input_provenance": {"classification": "unknown_origin", "format_valid": True,
                              "independently_verified": False,
                              "reason": "Integer format does not establish raw-count origin; review supporting source documentation before analysis."},
-        "inspection_warnings": ["All-zero sample library: " + name for name, total in zip(sample_columns, sums) if total == 0],
+        "inspection_warnings": (
+            ["All-zero sample library: " + name for name, total in zip(sample_columns, sums) if total == 0]
+            + ([f"Recovered {extra_annotation_rows} rows with {inferred_annotation_width} undeclared gene-annotation field(s); sample counts were taken from validated trailing columns."]
+               if extra_annotation_rows else [])
+        ),
         "genes": len(rows),
         "library_sizes": sums,
         "annotation_columns": [name for name in header[1:] if _is_annotation_column(name)],
@@ -899,8 +922,101 @@ async def fetch_ena_read_runs(
         raise GeoCountsError(f"ENA could not provide run metadata for {study_accession}: {exc}") from exc
 
     rows = list(csv.DictReader(io.StringIO(payload), delimiter="\t"))
+    # If a GEO BioProject is not indexed as an ENA study, search for each
+    # exact GSM identifier in ENA's read-run index. Never infer a mapping from
+    # row order or from a BioSample accession.
     if not rows:
-        raise GeoCountsError(f"ENA returned no read runs for {study_accession}.")
+        discovered: list[dict] = []
+        for gsm in sorted(expected):
+            query = " OR ".join(
+                f'{field}="{gsm}"'
+                for field in ("sample_alias", "sample_title", "experiment_alias", "experiment_title")
+            )
+            try:
+                search_response = await client.get(
+                    "https://www.ebi.ac.uk/ena/portal/api/search",
+                    params={"result": "read_run", "query": query, "fields": fields,
+                            "format": "tsv", "limit": "1000"},
+                    headers={"User-Agent": "BioNexus/1.0 (mailto:helixengine0@gmail.com)",
+                             "Accept": "text/tab-separated-values"},
+                    follow_redirects=False, timeout=45,
+                )
+                if search_response.url.scheme != "https" or search_response.url.host != "www.ebi.ac.uk":
+                    raise GeoCountsError("ENA sample search resolved outside the trusted ENA API host.")
+                search_response.raise_for_status()
+                if len(search_response.content) > 5 * 1024 * 1024:
+                    raise GeoCountsError("ENA sample search metadata exceeds the supported 5 MB limit.")
+                sample_payload = search_response.content.decode("utf-8-sig")
+            except (httpx.HTTPError, UnicodeError) as exc:
+                raise GeoCountsError(f"ENA could not search runs for GEO sample {gsm}: {exc}") from exc
+            for item in csv.DictReader(io.StringIO(sample_payload), delimiter="\t"):
+                identity = " ".join(str(item.get(field, "")) for field in
+                                    ("sample_alias", "sample_title", "experiment_alias", "experiment_title"))
+                if re.search(rf"(?<![A-Za-z0-9]){re.escape(gsm)}(?![A-Za-z0-9])", identity, re.I):
+                    item["_geo_sample_accession"] = gsm
+                    discovered.append(item)
+        # If ENA's index omits GEO aliases, resolve each GSM through NCBI SRA
+        # and then ask ENA for the FASTQ/checksum report by the resulting SRR.
+        # A run is accepted only when the SRA RunInfo record itself contains
+        # the exact GSM token; the GSM is never inferred from result order.
+        if not discovered:
+            for gsm in sorted(expected):
+                try:
+                    search_payload = await _get_limited(
+                        client, "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi",
+                        params={"db": "sra", "term": f'"{gsm}"[All Fields]',
+                                "retmode": "json", "retmax": "1000",
+                                "tool": "BioNexus", "email": "helixengine0@gmail.com"},
+                        limit=MAX_SOURCE_BYTES,
+                    )
+                    search_data = json.loads(search_payload)
+                    ids = search_data.get("esearchresult", {}).get("idlist", [])
+                    if not ids:
+                        continue
+                    runinfo_payload = await _get_limited(
+                        client, "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi",
+                        params={"db": "sra", "id": ",".join(ids), "rettype": "runinfo",
+                                "retmode": "text", "tool": "BioNexus",
+                                "email": "helixengine0@gmail.com"},
+                        limit=MAX_SOURCE_BYTES,
+                    )
+                    runinfo_text = runinfo_payload.decode("utf-8-sig")
+                except (GeoCountsError, httpx.HTTPError, UnicodeError, json.JSONDecodeError) as exc:
+                    raise GeoCountsError(f"NCBI SRA could not resolve GEO sample {gsm}: {exc}") from exc
+                for runinfo in csv.DictReader(io.StringIO(runinfo_text)):
+                    identity = " ".join(str(runinfo.get(field, "")) for field in
+                                        ("SampleName", "SampleTitle", "LibraryName", "Experiment",
+                                         "BioSample", "Sample"))
+                    if not re.search(rf"(?<![A-Za-z0-9]){re.escape(gsm)}(?![A-Za-z0-9])", identity, re.I):
+                        continue
+                    run_accession = str(runinfo.get("Run", "")).strip().upper()
+                    if not re.fullmatch(r"(?:SRR|ERR|DRR)\d+", run_accession):
+                        continue
+                    try:
+                        run_response = await client.get(
+                            "https://www.ebi.ac.uk/ena/portal/api/filereport",
+                            params={"accession": run_accession, "result": "read_run",
+                                    "fields": fields, "format": "tsv"},
+                            headers={"User-Agent": "BioNexus/1.0 (mailto:helixengine0@gmail.com)",
+                                     "Accept": "text/tab-separated-values"},
+                            follow_redirects=False, timeout=45,
+                        )
+                        if run_response.url.scheme != "https" or run_response.url.host != "www.ebi.ac.uk":
+                            raise GeoCountsError("ENA run report resolved outside the trusted ENA API host.")
+                        run_response.raise_for_status()
+                        if len(run_response.content) > 5 * 1024 * 1024:
+                            raise GeoCountsError("ENA run report exceeds the supported 5 MB limit.")
+                        run_payload = run_response.content.decode("utf-8-sig")
+                    except (httpx.HTTPError, UnicodeError) as exc:
+                        raise GeoCountsError(f"ENA could not retrieve FASTQ metadata for {run_accession}: {exc}") from exc
+                    for item in csv.DictReader(io.StringIO(run_payload), delimiter="\t"):
+                        item["_geo_sample_accession"] = gsm
+                        discovered.append(item)
+        rows = discovered
+    if not rows:
+        raise GeoCountsError(
+            f"ENA returned no read runs for {study_accession}; exact GSM alias search and NCBI SRA cross-recovery found none."
+        )
 
     runs = []
     seen_runs: set[str] = set()
@@ -908,12 +1024,21 @@ async def fetch_ena_read_runs(
     total_bytes = 0
     for row in rows:
         run = str(row.get("run_accession", "")).strip().upper()
-        sample = str(row.get("sample_alias", "")).strip().upper()
+        identity = " ".join(str(row.get(field, "")) for field in
+                            ("sample_alias", "sample_title", "experiment_alias", "experiment_title"))
+        matched_gsms = {
+            gsm for gsm in expected
+            if re.search(rf"(?<![A-Za-z0-9]){re.escape(gsm)}(?![A-Za-z0-9])", identity, re.I)
+        }
+        if row.get("_geo_sample_accession"):
+            matched_gsms.add(str(row["_geo_sample_accession"]).upper())
+        sample = next(iter(matched_gsms)) if len(matched_gsms) == 1 else ""
         if not re.fullmatch(r"(?:SRR|ERR|DRR)\d+", run) or run in seen_runs:
             raise GeoCountsError("ENA returned an invalid or duplicate run accession.")
         if sample not in expected:
             raise GeoCountsError("ENA returned a run that cannot be mapped to a GEO GSM sample.")
-        if row.get("study_accession") and row["study_accession"].upper() != study_accession.upper():
+        if (row.get("study_accession") and row["study_accession"].upper() != study_accession.upper()
+                and not row.get("_geo_sample_accession")):
             raise GeoCountsError("ENA returned a run linked to a different study accession.")
 
         raw_urls = [value.strip() for value in row.get("fastq_ftp", "").split(";") if value.strip()]

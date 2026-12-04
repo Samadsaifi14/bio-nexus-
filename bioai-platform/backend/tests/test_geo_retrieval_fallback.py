@@ -333,6 +333,109 @@ def test_ena_run_fallback_maps_fastq_mates_to_every_geo_sample():
     assert result["runs"][0]["fastq_files"][0]["md5"] == "a" * 32
 
 
+
+def test_count_matrix_recovers_consistent_undeclared_gene_annotation_column():
+    from app.rnaseq.geo_counts import parse_matrix
+
+    payload = (
+        "gene_id\tGSM900001\tGSM900002\n"
+        "ENSG000001\tGENE1\t10\t12\n"
+        "ENSG000002\tGENE2\t5\t8\n"
+    ).encode()
+    matrix = parse_matrix(payload, "raw_counts.txt", [
+        {"accession": "GSM900001"}, {"accession": "GSM900002"}
+    ])
+    assert matrix["rows"] == [["ENSG000001", "10", "12"], ["ENSG000002", "5", "8"]]
+    assert matrix["columns"] == ["GSM900001", "GSM900002"]
+    assert any("undeclared gene-annotation" in warning for warning in matrix["inspection_warnings"])
+
+
+def test_count_matrix_rejects_numeric_surplus_instead_of_shifting_counts():
+    from app.rnaseq.geo_counts import parse_matrix
+
+    payload = "gene_id\tGSM900001\tGSM900002\nENSG000001\t99\t10\t12\n".encode()
+    with pytest.raises(GeoCountsError, match="extra fields that cannot be safely identified"):
+        parse_matrix(payload, "raw_counts.txt", [
+            {"accession": "GSM900001"}, {"accession": "GSM900002"}
+        ])
+
+
+def test_ena_sample_alias_search_recovers_runs_when_bioproject_report_is_empty():
+    from app.rnaseq.geo_counts import fetch_ena_read_runs
+
+    header = (
+        "study_accession\trun_accession\texperiment_accession\texperiment_alias\texperiment_title\t"
+        "sample_accession\tsample_alias\tsample_title\tfastq_ftp\tfastq_md5\tfastq_bytes\t"
+        "library_layout\tlibrary_strategy\tscientific_name"
+    )
+    row = (
+        "PRJNA786540\tSRR700001\tSRX700001\tRNA_GSM900001\tRNA-seq GSM900001\t"
+        "SAMN700001\tSAMN700001\tGSM900001 sample\t"
+        "ftp.sra.ebi.ac.uk/vol1/fastq/SRR700/001/SRR700001/SRR700001_1.fastq.gz\t"
+        + "a" * 32 + "\t100\tSINGLE\tRNA-Seq\tHomo sapiens"
+    )
+
+    def respond(request):
+        assert request.url.host == "www.ebi.ac.uk"
+        if request.url.path.endswith("/filereport"):
+            return httpx.Response(200, text=header + "\n")
+        assert request.url.path.endswith("/search")
+        assert "GSM900001" in request.url.params.get("query", "")
+        return httpx.Response(200, text=header + "\n" + row + "\n")
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            return await fetch_ena_read_runs(client, "PRJNA786540", ["GSM900001"])
+
+    result = asyncio.run(run())
+    assert result["sample_count"] == 1
+    assert result["runs"][0]["sample_accession"] == "GSM900001"
+    assert result["runs"][0]["run_accession"] == "SRR700001"
+
+
+
+def test_ena_sample_recovery_uses_ncbi_sra_when_ena_alias_search_is_empty():
+    from app.rnaseq.geo_counts import fetch_ena_read_runs
+
+    header = (
+        "study_accession\trun_accession\texperiment_accession\texperiment_alias\texperiment_title\t"
+        "sample_accession\tsample_alias\tsample_title\tfastq_ftp\tfastq_md5\tfastq_bytes\t"
+        "library_layout\tlibrary_strategy\tscientific_name"
+    )
+    ena_row = (
+        "SRP700001\tSRR700002\tSRX700002\t\t\tSAMN700002\tSAMN700002\t\t"
+        "ftp.sra.ebi.ac.uk/vol1/fastq/SRR700/002/SRR700002/SRR700002.fastq.gz\t"
+        + "b" * 32 + "\t200\tSINGLE\tRNA-Seq\tHomo sapiens"
+    )
+    runinfo = (
+        "Run,SampleName,SampleTitle,LibraryName,Experiment,BioSample,Sample\n"
+        "SRR700002,GSM900001,GSM900001 sample,lib1,SRX700002,SAMN700002,SRS700002\n"
+    )
+
+    def respond(request):
+        if request.url.host == "www.ebi.ac.uk":
+            if request.url.path.endswith("/filereport") and request.url.params.get("accession") == "PRJNA786540":
+                return httpx.Response(200, text=header + "\n")
+            if request.url.path.endswith("/search"):
+                return httpx.Response(200, text=header + "\n")
+            if request.url.path.endswith("/filereport"):
+                return httpx.Response(200, text=header + "\n" + ena_row + "\n")
+        if request.url.host == "eutils.ncbi.nlm.nih.gov":
+            if request.url.path.endswith("/esearch.fcgi"):
+                return httpx.Response(200, json={"esearchresult": {"idlist": ["12345"]}})
+            if request.url.path.endswith("/efetch.fcgi"):
+                return httpx.Response(200, text=runinfo)
+        pytest.fail(f"Unexpected recovery request: {request.url}")
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            return await fetch_ena_read_runs(client, "PRJNA786540", ["GSM900001"])
+
+    result = asyncio.run(run())
+    assert result["runs"][0]["run_accession"] == "SRR700002"
+    assert result["runs"][0]["sample_accession"] == "GSM900001"
+
+
 def test_ena_run_fallback_rejects_untrusted_fastq_urls():
     from app.rnaseq.geo_counts import fetch_ena_read_runs
 

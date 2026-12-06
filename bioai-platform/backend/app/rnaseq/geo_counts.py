@@ -617,6 +617,7 @@ async def fetch_series(client: httpx.AsyncClient, accession: str) -> dict:
 
     organisms = sorted(set(_soft_lines(sample_text, "Sample_organism_ch1")))
     samples: list[GeoSample] = []
+    sample_identity_aliases: dict[str, list[str]] = {}
     sample_supplements: list[tuple[str, str]] = []
     for block in sample_blocks:
         match = re.match(r"^\^SAMPLE = (GSM\d+)", block)
@@ -628,6 +629,16 @@ async def fetch_series(client: httpx.AsyncClient, accession: str) -> dict:
                 key, value = entry.split(":", 1)
                 characteristics[key.strip().lower()] = value.strip()
         samples.append(GeoSample(match.group(1), next(iter(_soft_lines(block, "Sample_title")), ""), characteristics))
+        identity_aliases = []
+        for marker in ("Sample_title", "Sample_source_name_ch1", "Sample_description",
+                       "Sample_label_ch1", "Sample_relation"):
+            identity_aliases.extend(_soft_lines(block, marker))
+        identity_aliases.extend(
+            f"{key}: {value}" for key, value in characteristics.items() if value
+        )
+        sample_identity_aliases[match.group(1)] = list(dict.fromkeys(
+            value.strip() for value in identity_aliases if value and value.strip()
+        ))
         for line in block.splitlines():
             if re.match(r"!Sample_supplementary_file(?:_\d+)? = ", line):
                 sample_supplements.append((match.group(1), line.split(" = ", 1)[1].strip()))
@@ -684,6 +695,7 @@ async def fetch_series(client: httpx.AsyncClient, accession: str) -> dict:
             "accession": sample.accession,
             "title": sample.title,
             "characteristics": sample.characteristics,
+            "identity_aliases": sample_identity_aliases.get(sample.accession, []),
             "characteristics_source": "GEO sample title" if metadata_source == "ncbi_geo_verified_snapshot" else "GEO Sample_characteristics_ch1",
         } for sample in samples],
         "files": files,
@@ -706,8 +718,16 @@ def _decode_counts(payload: bytes, filename: str) -> str:
         raise GeoCountsError("The count matrix must use UTF-8 text.") from exc
 
 
+def _normalise_sample_label(value: str) -> str:
+    """Normalise separators and a terminal replicate index without discarding identity tokens."""
+    text = re.sub(r"[^a-z0-9]+", " ", str(value or "").casefold()).strip()
+    text = re.sub(r"\bsample\b", "", text)
+    text = re.sub(r"\brep(?:licate)?\s*(?=\d)", "", text)
+    return re.sub(r"\s+", "", text)
+
+
 def _column_match(column: str, samples: list[dict]) -> dict:
-    """Prefer GEO identities; never resolve a tie by metadata order."""
+    """Resolve a matrix label against GEO sample identifiers and descriptive aliases."""
     lower = column.strip().casefold()
 
     def result(candidates: set[str], method: str) -> dict:
@@ -716,33 +736,110 @@ def _column_match(column: str, samples: list[dict]) -> dict:
                 "status": "matched" if len(ordered) == 1 else "ambiguous" if ordered else "unmatched",
                 "method": method, "candidates": ordered}
 
-    exact = {sample["accession"] for sample in samples
-             if sample["accession"].casefold() == lower}
-    if exact:
-        return result(exact, "exact_accession")
-    # Underscores/punctuation delimit IDs; adjacent letters/digits do not.
+    # Explicit GEO accessions always take precedence. An unknown/multiple GSM
+    # token is not allowed to fall through to a weaker descriptive match.
     accessions = set(re.findall(r"(?<![a-z0-9])gsm\d+(?![a-z0-9])", lower))
     if accessions:
         known = {sample["accession"] for sample in samples
                  if sample["accession"].casefold() in accessions}
         matched = result(known, "accession_token")
-        # Unknown or multiple explicit GSM IDs must not fall back to title hints.
         if len(accessions) != 1 or not known:
             matched.update(gsm=None, status="ambiguous" if len(accessions) > 1 else "unmatched")
         return matched
+
+    # GEO submitters often use descriptive matrix headers rather than GSM IDs.
+    # Compare the full label with title/source/description/relation and
+    # characteristics, including common replicate suffix conventions.
+    column_label = _normalise_sample_label(column)
+    exact_candidates = set()
+    for sample in samples:
+        aliases = [sample.get("title", ""), *sample.get("identity_aliases", [])]
+        if any(column_label and column_label == _normalise_sample_label(alias)
+               for alias in aliases if alias):
+            exact_candidates.add(sample["accession"])
+    if exact_candidates:
+        return result(exact_candidates, "normalised_geo_metadata_alias")
+
     exact_titles = {sample["accession"] for sample in samples
                     if sample.get("title", "").strip().casefold() == lower}
     if exact_titles:
         return result(exact_titles, "exact_title")
+
+    # Stable SRA/BioSample identifiers in GEO relations can identify a sample
+    # even when its GSM accession is absent from the count matrix header.
+    identifier_tokens = set(re.findall(
+        r"(?<![a-z0-9])(?:gsm|srr|err|drr|srx|erx|drx|samn|srs|srp|prjna|prjeb|prjdb)\d+(?![a-z0-9])",
+        lower,
+    ))
+    if identifier_tokens:
+        candidates = set()
+        for sample in samples:
+            metadata = " ".join([sample.get("title", ""), *sample.get("identity_aliases", [])]).casefold()
+            known = set(re.findall(
+                r"(?<![a-z0-9])(?:gsm|srr|err|drr|srx|erx|drx|samn|srs|srp|prjna|prjeb|prjdb)\d+(?![a-z0-9])",
+                metadata,
+            ))
+            if identifier_tokens & known:
+                candidates.add(sample["accession"])
+        return result(candidates, "geo_metadata_accession_token")
+
+    # Preserve conservative long-token title matching as a final compatibility
+    # path; a token must still identify exactly one GEO sample.
     candidates = set()
     for sample in samples:
-        # Retain conservative title-ID discovery, but match the entire token.
-        tokens = re.findall(r"(?<![A-Za-z0-9])[A-Za-z]*\d[A-Za-z\d]{4,}(?![A-Za-z0-9])",
-                            sample.get("title", ""))
+        tokens = re.findall(
+            r"(?<![A-Za-z0-9])[A-Za-z]*\d[A-Za-z\d]{4,}(?![A-Za-z0-9])",
+            " ".join([sample.get("title", ""), *sample.get("identity_aliases", [])]),
+        )
         if any(re.search(r"(?<![a-z0-9])" + re.escape(token.casefold()) + r"(?![a-z0-9])", lower)
                for token in tokens):
             candidates.add(sample["accession"])
     return result(candidates, "title_identifier_token")
+
+
+def _resolve_column_mappings(columns: list[str], samples: list[dict]) -> list[dict]:
+    """Use a globally unique one-to-one assignment when individual aliases overlap."""
+    mappings = [_column_match(column, samples) for column in columns]
+    candidate_sets = [set(item["candidates"]) for item in mappings]
+    if not candidate_sets or any(not candidates for candidates in candidate_sets):
+        return mappings
+
+    # A perfect assignment is safe only when exactly one one-to-one mapping
+    # exists for all matrix columns. Stop after finding a second solution.
+    order = sorted(range(len(columns)), key=lambda index: len(candidate_sets[index]))
+    solutions: list[dict[int, str]] = []
+    visited_nodes = 0
+    search_limit = 10000
+    search_exhausted = False
+
+    def visit(position: int, used: set[str], assignment: dict[int, str]) -> None:
+        nonlocal visited_nodes, search_exhausted
+        visited_nodes += 1
+        if visited_nodes > search_limit:
+            search_exhausted = True
+            return
+        if len(solutions) > 1:
+            return
+        if position == len(order):
+            solutions.append(dict(assignment))
+            return
+        index = order[position]
+        for gsm in sorted(candidate_sets[index] - used):
+            assignment[index] = gsm
+            visit(position + 1, used | {gsm}, assignment)
+            assignment.pop(index, None)
+            if len(solutions) > 1:
+                return
+
+    visit(0, set(), {})
+    if len(solutions) == 1 and not search_exhausted:
+        assignment = solutions[0]
+        return [{
+            "gsm": assignment[index], "status": "matched",
+            "method": mappings[index]["method"] if len(candidate_sets[index]) == 1 else "unique_global_assignment",
+            "candidates": mappings[index]["candidates"],
+        } for index in range(len(columns))]
+    return mappings
 
 
 def _match_column(column: str, samples: list[dict]) -> str | None:
@@ -828,7 +925,7 @@ def parse_matrix(payload: bytes, filename: str, samples: list[dict]) -> dict:
         rows.append([gene, *values])
     if not rows:
         raise GeoCountsError("The matrix contains no gene observations.")
-    mappings = [_column_match(name, samples) for name in sample_columns]
+    mappings = _resolve_column_mappings(sample_columns, samples)
     seen_samples: set[str] = set()
     duplicates: set[str] = set()
     for item in mappings:
@@ -850,7 +947,7 @@ def parse_matrix(payload: bytes, filename: str, samples: list[dict]) -> dict:
                              "reason": "Integer format does not establish raw-count origin; review supporting source documentation before analysis."},
         "inspection_warnings": (
             ["All-zero sample library: " + name for name, total in zip(sample_columns, sums) if total == 0]
-            + ([f"Recovered {extra_annotation_rows} rows with {inferred_annotation_width} undeclared gene-annotation prefix (leading annotation) field(s); sample counts were taken from validated trailing columns."]
+            + ([f"Recovered {extra_annotation_rows} rows with {inferred_annotation_width} undeclared gene-annotation prefix (undeclared leading annotation) field(s); sample counts were taken from validated trailing columns."]
                if extra_annotation_rows else [])
         ),
         "genes": len(rows),
@@ -1052,7 +1149,7 @@ async def fetch_ena_read_runs(
         )
 
     runs = []
-    seen_runs: set[str] = set()
+    seen_runs: dict[str, tuple[str, str, str, str, str, str]] = {}
     seen_samples: set[str] = set()
     total_bytes = 0
     for row in rows:
@@ -1066,13 +1163,29 @@ async def fetch_ena_read_runs(
         if row.get("_geo_sample_accession"):
             matched_gsms.add(str(row["_geo_sample_accession"]).upper())
         sample = next(iter(matched_gsms)) if len(matched_gsms) == 1 else ""
-        if not re.fullmatch(r"(?:SRR|ERR|DRR)\d+", run) or run in seen_runs:
-            raise GeoCountsError("ENA returned an invalid or duplicate run accession.")
+        if not re.fullmatch(r"(?:SRR|ERR|DRR)\d+", run):
+            raise GeoCountsError("ENA returned an invalid run accession.")
         if sample not in expected:
             raise GeoCountsError("ENA returned a run that cannot be mapped to a GEO GSM sample.")
         if (row.get("study_accession") and row["study_accession"].upper() != study_accession.upper()
                 and not row.get("_geo_sample_accession")):
             raise GeoCountsError("ENA returned a run linked to a different study accession.")
+
+        signature = (
+            sample,
+            str(row.get("fastq_ftp", "")),
+            str(row.get("fastq_md5", "")),
+            str(row.get("fastq_bytes", "")),
+            str(row.get("library_layout", "")),
+            str(row.get("library_strategy", "")),
+        )
+        if run in seen_runs:
+            if seen_runs[run] == signature:
+                # Separate ENA alias searches can return the same run more than once.
+                # Collapse only byte-for-byte equivalent run/sample metadata.
+                continue
+            raise GeoCountsError("ENA returned conflicting records for the same run accession.")
+        seen_runs[run] = signature
 
         raw_urls = [value.strip() for value in row.get("fastq_ftp", "").split(";") if value.strip()]
         raw_md5 = [value.strip().lower() for value in row.get("fastq_md5", "").split(";") if value.strip()]
@@ -1098,7 +1211,6 @@ async def fetch_ena_read_runs(
         if str(row.get("library_layout", "")).upper() == "PAIRED" and len(fastq_files) != 2:
             raise GeoCountsError(f"ENA marked {run} as paired-end but did not provide both FASTQ mates.")
 
-        seen_runs.add(run)
         seen_samples.add(sample)
         total_bytes += run_bytes
         runs.append({

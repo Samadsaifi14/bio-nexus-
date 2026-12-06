@@ -12,7 +12,35 @@ def prepare(series, matrix, filename, source_url, group_key=None):
     samples = {s['accession']: s for s in series['samples']}
     identities = matrix['matched_samples']
     if any(gsm not in samples for gsm in identities) or len(set(identities)) != len(identities):
-        raise GeoCountsError('GEO does not identify every count sample uniquely. Choose a matrix with sample identifiers matching this study; BioNexus will not guess or combine columns.')
+        mapping = matrix.get('sample_mapping', [])
+        identity_counts = {gsm: identities.count(gsm) for gsm in identities if gsm}
+        unresolved = [
+            {
+                'column': column,
+                'status': (
+                    'duplicate_sample' if index < len(identities) and identities[index]
+                    and identity_counts.get(identities[index], 0) > 1
+                    else mapping[index].get('status', 'unmatched') if index < len(mapping) else 'unmatched'
+                ),
+                'candidates': mapping[index].get('candidates', []) if index < len(mapping) else [],
+                'method': mapping[index].get('method') if index < len(mapping) else None,
+            }
+            for index, column in enumerate(matrix.get('columns', []))
+            if index >= len(identities) or not identities[index]
+            or identity_counts.get(identities[index], 0) > 1
+        ]
+        preview = '; '.join(
+            f"{item['column']} ({item['status']}; candidates: {', '.join(item['candidates']) or 'none'})"
+            for item in unresolved[:8]
+        )
+        suffix = f" Unresolved columns: {preview}." if preview else ""
+        raise GeoCountsError(
+            'Automatic GEO sample mapping could not uniquely establish a complete one-to-one identity match. '
+            'BioNexus compared GSM accessions, GEO titles, source names, descriptions, sample relations, '
+            'and sample characteristics. Review the sample mapping manually or choose a matrix whose '
+            'columns can be linked to this Series without ambiguity; no columns were guessed or combined.'
+            + suffix
+        )
     selected = [samples[gsm] for gsm in identities]
     methods = series.get('processing_methods', [])
     evidence = [line for line in methods if RAW.search(line)]

@@ -1,17 +1,21 @@
-# appflow.md — BioFlow AI Application Flow
+# appflow.md — BioNexus Application Flow
+
+> Last verified against the live site (bio-nexus-ebon.vercel.app) and code: 16 December 2026. Sections 1 and 5 are historical build tracks; the sitemap and screen notes below describe the current app.
 
 ## 1. Two Tracks ✅ Both shipped
 - **Prototype Track (Days 1–18):** one golden path — Sequence In → BLAST → AI-interpreted report. ✅
 - **Full Build Track:** additional operations, pipeline chaining, learning section, projects. ✅
 
 ## 2. Sitemap (Current)
-/                    Landing (DNA-helix hero, bento features, pipeline route)
+/                    Landing (editorial, question-led: "Sequence. Structure. Understanding.")
 
-/analyze             Tool catalog — operation cards (all active)
+/analyze             Method catalog — 25 methods, filterable by field, with search
 
-/analyze/[tool]      Individual tools: blast, alignment, pairwise, compare, docking, domains,
-                     function, interactions, md, pathway, phylo, primers, sequencing,
-                     structure, uniprot, admet
+/analyze/[tool]      Individual methods incl. blast, alignment, pairwise, compare, docking,
+                     domains, dotplot, function, interactions, md, md-v2, motif, ngs,
+                     ngs-v2, pathway, phylo, primers, predict-structure, sequences,
+                     sequencing, structure, structure-prep, swissmodel, castp, admet,
+                     tools, uniprot
 
 /wizard              Pipeline wizard (8-step: BLAST → UniProt → MSA → Phylo → Domains →
                      Pathway → AlphaFold → AI)
@@ -33,11 +37,11 @@
 ## 3. Screen-by-Screen
 
 ### 3.1 Landing (`/`)
-- Hero with a live "typewriter" sequence animation (see design.md §6).
-- Single CTA: **Analyze a Sequence** → `/analyze`. No login wall.
+- Editorial hero (“Biology, in perspective.”) with a conceptual molecular illustration labelled as illustration, not data; scroll-linked motion is explicitly opt-in.
+- CTAs enter the research workspace, find a workflow, explore methods, or open NGS analysis. No login wall on the landing page.
 
 ### 3.2 Wizard Step 1 — Choose Operation (`/analyze`)
-- Grid of operation cards. **All cards active**: BLAST, Pairwise, MSA, Phylo, Domains, Pathway, Structure, Docking, MD, ADMET, Function, Interactions, Primers, Sequencing, UniProt.
+- Filterable/searchable catalog of **25 methods** grouped by Genomics, Sequence Biology, Structural Biology, Drug Discovery, and Systems Biology & Utilities, each with input, inspectable output, and interpretation boundary.
 - State: `selectedOperation: 'blast' | 'pairwise' | ... | null`
 
 ### 3.3 Wizard Step 2 — Provide Input (`/analyze/blast`)
@@ -88,7 +92,7 @@
 | `failed`             | error state + retry button                   | — |
 
 ## 5. Full Build Additions (originally "not in prototype") — ✅ All shipped
-- Operation catalog expands: UniProt annotation, PDB structure + Mol* 3D viewer, pairwise alignment, Clustal Omega MSA, Reactome/WikiPathways lookup ✅ — plus docking, MD, ADMET, function, interactions, primers, sequencing
+- Operation catalog expands: UniProt annotation, PDB structure + Mol*/3Dmol.js viewers, pairwise alignment, Clustal Omega MSA, Reactome/WikiPathways lookup ✅ — plus docking, MD, ADMET, function, interactions, primers, sequencing, GEO/RNA-seq DESeq2, and a backend ANN+XAI endpoint (no frontend UI yet)
 - **Pipeline chaining**: Wizard builds a step sequence (BLAST → UniProt → MSA → Phylo → Domains → Pathway → AlphaFold → AI), each step a `job_steps` row linked via `parent_job_id` ✅ (pipeline v2 engine)
 - `/learn` documentation section (generated from the same explanation content used in §3.6.5 — write once, reuse) ✅
 - Onboarding tutorial (first-run modal series) ✅

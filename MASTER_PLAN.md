@@ -1,14 +1,14 @@
 # Bio Nexus — Master Plan
 
 **Version:** 4.1
-**Last Updated:** August 2026
+**Last Updated:** 16 December 2026 (status note verified against the live site and code; roadmap/pricing sections remain plans, not current offers)
 
 > A bioinformatics pipeline engine that removes the need for expertise to get expert results.
 > User arrives with a biological question and raw data. Leaves with a complete, interpreted answer — having touched nothing in between.
 >
 > Solo founder · Indian M.Sc. bioinformatics grad · Product-first
 
-**Current status:** Every core module through Phase 3 is shipped and running through the pipeline engine — see [`IMPLEMENTATION_LOG.md`](./IMPLEMENTATION_LOG.md) for the full sprint-by-sprint build history and what's live as of today. This document covers *why* the product exists and *how* it's architected — it does not track sprint status.
+**Current status (December 2026):** The live site (bio-nexus-ebon.vercel.app) presents a question-led workspace with a 25-method catalog, GEO/RNA-seq DESeq2 workflows, and traceable-evidence result views; a gated ANN+XAI backend endpoint shipped in December 2026 (no frontend UI yet, not biologically validated). See [`IMPLEMENTATION_LOG.md`](./IMPLEMENTATION_LOG.md) for build history. This document covers *why* the product exists and *how* it's architected — it does not track sprint status.
 
 ---
 

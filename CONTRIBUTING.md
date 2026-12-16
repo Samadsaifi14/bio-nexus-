@@ -2,7 +2,7 @@
 
 ## Development setup
 
-**Frontend** (Next.js 14, TypeScript, Tailwind):
+**Frontend** (Next.js 16.3.8, React 19.2, TypeScript 5.7, Tailwind CSS 3.4):
 
 ```bash
 cd bioai-platform/frontend
@@ -47,6 +47,11 @@ RMSD under 2 Å is the bar).
   the frontend follows the Next.js ESLint config.
 - Do not commit `.env` files or real credentials. CI runs Semgrep and will
   flag hardcoded secrets.
+- **Keep the docs current in the same commit.** Any commit that changes
+  behaviour, features, design, technology, architecture, or deployment must
+  update the relevant Markdown docs (README.md, design.md, techspec.md,
+  appflow.md, schema.md, and feature docs) in that same commit, verified
+  against the live site and the code — not left for a later cleanup.
 
 ## Security
 

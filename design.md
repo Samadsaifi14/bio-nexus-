@@ -1,5 +1,7 @@
 # BioNexus — Research in motion
 
+> Last verified against the live site (bio-nexus-ebon.vercel.app) and code: 16 December 2026. The live landing page leads with “Sequence. Structure. Understanding.” and “Biology, in perspective.”, then question-led method discovery; the catalog at `/analyze` offers 25 methods across Genomics, Sequence Biology, Structural Biology, Drug Discovery, and Systems Biology & Utilities.
+
 BioNexus is a scientific workspace for moving from a biological question to inspectable evidence. Its visual language is calm, tactile and precise. The landing page invites exploration; the app shell, method catalog and dashboard help researchers resume work, choose a method and read its status.
 
 ## Direction
@@ -35,14 +37,14 @@ Examples: “What does this sequencing run actually support?” and “Similarit
 
 ## Layout and behavior
 
-- The landing opens with a research-record illustration that contains no sample result data. A method explorer lets people choose NGS, BLAST, docking or MD and updates the input, inspectable output and interpretation boundary. Direct links open each workflow.
+- The landing opens with an editorial, question-led hero and a conceptual molecular illustration (labelled as illustration, not analysis data), followed by “Begin with a better question”, “Follow the molecular story”, “See how the answer was made”, and a research-methods section. Direct links open the workspace, the guided wizard, the NGS analysis, and the full method catalog.
 - The workspace shell provides a recognizable page title, persistent navigation and a clear new-analysis action. The mobile drawer closes on Escape, backdrop activation or navigation.
 - The catalog supports field filters and text search with a real empty state. The dashboard prioritizes starting points and real recent jobs; usage and counts come from the backend.
 - Responsive columns stack without hiding the route to a method. Cards are selected by content and behavior, not a uniform three-column template.
 
 ## Motion
 
-Entrance motion establishes hierarchy. Method switching and filtered results crossfade over 200–300ms; navigation and hover respond in 120–420ms. Page transitions use a short fade and vertical offset. Motion does not imply scientific progress or create fake live status. No persistent decorative loop is required. `prefers-reduced-motion` removes spatial movement and keeps states legible.
+Scroll-linked molecular motion on the landing page is explicitly opt-in/accessible rather than forced. Entrance motion establishes hierarchy. Method switching and filtered results crossfade over 200–300ms; navigation and hover respond in 120–420ms. Page transitions use a short fade and vertical offset. Motion does not imply scientific progress or create fake live status. No persistent decorative loop is required. `prefers-reduced-motion` removes spatial movement and keeps states legible.
 
 ## Scientific integrity
 

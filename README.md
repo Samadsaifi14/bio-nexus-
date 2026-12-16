@@ -13,9 +13,13 @@ pinned: false
 [![Security Scan](https://github.com/Samadsaifi14/bio-nexus-/actions/workflows/security.yml/badge.svg)](https://github.com/Samadsaifi14/bio-nexus-/actions/workflows/security.yml)
 [![Deploy](https://github.com/Samadsaifi14/bio-nexus-/actions/workflows/deploy.yml/badge.svg)](https://github.com/Samadsaifi14/bio-nexus-/actions/workflows/deploy.yml)
 
-**A bioinformatics pipeline engine that removes the need for expertise to get expert results.**
+**Bioinformatics analysis with traceable scientific evidence.**
 
-You paste a sequence and press **Run**. Bio Nexus returns one comprehensive, AI-interpreted page — BLAST hits, annotation, domains, structure, and plain-language explanation — without you touching a single CLI tool or opening a single database tab.
+Live: [bio-nexus-ebon.vercel.app](https://bio-nexus-ebon.vercel.app) · [bionexus-phi.vercel.app](https://bionexus-phi.vercel.app) · Backend API: `https://samad14-bio-nexus-api.hf.space`
+
+> Last verified against the live site and code: 16 December 2026.
+
+Start from a biological question, then choose from **25 methods** across Genomics, Sequence Biology, Structural Biology, Drug Discovery, and Systems Biology & Utilities. Each method opens a dedicated workspace with its own inputs, quality checks, provenance, and interpretation limits — measured values, model estimates, and AI interpretation are kept distinct.
 
 ```
 NCBI → paste sequence → BLAST → confusing output → copy accession →      (the old way)
@@ -52,14 +56,18 @@ Paste sequence → press Run → read one page that explains everything.    (Bio
 - **UniProt / function prediction / protein interactions** — annotation, function inference, interaction lookup
 
 ### Structure & drug discovery
-- **Structure viewer** — PDB retrieval + AlphaFold prediction, in-browser 3Dmol.js rendering
+- **Structure viewer** — PDB retrieval + AlphaFold prediction, in-browser Mol* (PDBe) and 3Dmol.js rendering
 - **Structure analysis** — Ramachandran plot, secondary-structure assignment, Foldseek structure comparison
 - **Molecular docking** — self-hosted AutoDock Vina 1.2.7, full log (RMSD l.b./u.b.), RMSD table, run-config UI
 - **MD simulation** — Amber-style implicit solvent, verified force-field × solvent matrix (ff14SB/ff15ipq/ff19SB/amberfb15/CHARMM36 × OBC1/OBC2/GBN2), integrity startup probe
 - **ADMET** — RDKit descriptor computation with traffic-light property readout
 
-### Sequencing
-- **Sequencing pipeline (MVP)** — FASTQ QC → trimming → assembly/consensus → variant calling → annotation (SARS-CoV-2 reference)
+### Sequencing & RNA-seq
+- **NGS / RNA-seq** — GEO count-matrix retrieval (with ENA recovery when GEO supplements are unavailable), reviewed sample metadata, R/DESeq2 differential expression with PCA/heatmaps generated from the retained matrices, plus a Nextflow NGS runner and nf-core/rnaseq production planning
+- **Sequencing pipeline** — FASTQ QC → trimming → assembly/consensus → variant calling → annotation
+
+### Machine learning (backend)
+- **ANN + explainable AI (XAI)** — gated NumPy neural network for user-supplied labelled tabular data at `POST /api/ann-xai/classify`, with leakage-controlled cross-validation, held-out metrics against baselines, permutation importance, and integrated gradients. Backend/API only for now (no frontend UI yet), refuses too-small/invalid data, and is not biologically or clinically validated. See [`docs/ANN_XAI.md`](docs/ANN_XAI.md). ADMET remains RDKit descriptors plus rule/empirical models — it is not an ANN prediction.
 
 ### Platform
 - **AI interpretation** — LiteLLM with model fallback chain (Groq → Gemini → Ollama); honest visible banner when an upstream model fails
@@ -114,8 +122,8 @@ Unified result page — one URL · shareable · exportable (PDF/JSON)
 
 ## Stack
 
-- **Frontend** — Next.js (App Router), TypeScript, Tailwind CSS, Phosphor icons, 3Dmol.js
-- **Backend** — FastAPI, Uvicorn, async task workers, LiteLLM, Biopython, OpenMM, RDKit, reportlab
+- **Frontend** — Next.js 16.3.8 (App Router), React 19.2, TypeScript 5.7, Tailwind CSS 3.4, Phosphor icons, Three.js, Framer Motion, GSAP, Lenis, Recharts, IGV.js, Mol*/3Dmol.js viewers
+- **Backend** — FastAPI, Uvicorn, async/thread + durable workers, LiteLLM, Biopython ≥1.80, OpenMM ≥8, RDKit 2026.9.1, NumPy, Primer3, OpenBabel, PyMOL, reportlab
 - **Data** — Supabase (auth + storage), Redis (cache/queue), external APIs: EMBL-EBI, NCBI, UniProt, RCSB PDB, AlphaFold DB, InterProScan, Reactome, KEGG, PubChem
 
 ## Getting started
@@ -177,7 +185,8 @@ The interactive equivalents live in the frontend under `/analyze/*`.
 
 ## Limitations
 
-- Sequencing is an MVP pinned to the SARS-CoV-2 reference genome.
+- Some sequencing paths remain reference- and executor-dependent; RNA-seq results require raw counts and reviewed sample groups, and the bundled teaching fixture is not a substitute for full-study inference.
+- ANN+XAI trains per-request on user-supplied labelled data only; there is no pretrained model, no frontend UI yet, and no biological/clinical validation.
 - MD simulation uses OpenMM implicit solvent — fast and useful for teaching,
   not a substitute for explicit-solvent production runs.
 - AI interpretation depends on third-party model availability (Groq, Gemini,
@@ -188,7 +197,7 @@ The interactive equivalents live in the frontend under `/analyze/*`.
 
 ## Status
 
-- **v4.0 (2026-08-05)** — full toolset milestone. Phases 1–2 shipped; Phase 3 shipped except homology modeling; Phase 4 partial (docking + ADMET shipped); sequencing MVP shipped. See `MASTER_PLAN.md` §9 for the v4.0 changelog.
+- **December 2026** — live Vercel deployments serve the question-led landing page and 25-method catalog; GEO/RNA-seq DESeq2 workflows and the gated ANN+XAI backend endpoint are in production code. Earlier milestone history is in `MASTER_PLAN.md` and `IMPLEMENTATION_LOG.md`.
 
 ## Contributing
 

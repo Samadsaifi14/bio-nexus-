@@ -1,5 +1,7 @@
 # Bio Nexus — Apple Light Theme Redesign
 
+> **Historical planning document (superseded).** The shipped design is the light sea-glass system described in [`design.md`](design.md) and implemented in `globals.css`; this file records an earlier redesign plan and should not be read as current design guidance. Verified 16 December 2026.
+
 Master planning + execution document. Read this before touching any code.
 
 **Status:** Phase 1 (token remap + theme toggle) complete → Phase 2 not started

@@ -3,9 +3,9 @@
 **Version:** 2.0
 **Database:** Supabase (PostgreSQL 15)
 **Storage:** Supabase Storage (public bucket) for large artifacts · Redis (optional) for TTL caching
-**Last Updated:** August 2026
+**Last Updated:** 16 December 2026 (verified against the repository)
 
-> Canonical source of truth: migrations in `bioai-platform/supabase/migrations/` (`001`–`007`) plus backend-side `bioai-platform/backend/migrations/` (`001_docking_jobs_columns`, `004_auth_user_id`, `005_worker_durable`, `006_artifact_storage`). Run with `supabase db push`.
+> Canonical source of truth: migrations in `bioai-platform/supabase/migrations/` (`001`–`012` plus the RNA-seq expression queue migration), the root `supabase/migrations/` RNA-seq queue migration, and backend-side `bioai-platform/backend/migrations/` (`001`–`014`). Run with `supabase db push`. The ANN+XAI endpoint (`POST /api/ann-xai/classify`) is stateless per-request and adds no tables.
 
 ---
 

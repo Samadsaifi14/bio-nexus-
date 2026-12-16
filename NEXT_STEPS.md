@@ -1,6 +1,6 @@
 # Bio Nexus — Next Steps
 
-**Last Updated:** August 2026
+**Last Updated:** 16 December 2026 (verified against the live site and code; August 2026 items retained where still open)
 **How this file works:** ordered by priority, top to bottom. Don't start item 3 while item 1 is open — the whole point is stopping partial features from accumulating again.
 
 ---
@@ -29,13 +29,12 @@ From this point on, every new tool or module follows `DEFINITION_OF_DONE.md`:
 
 This is the actual fix for "I had to check them one by one" — it moves the checking from an occasional retroactive audit (expensive, easy to skip) to a mandatory gate before anything is called done (cheap, hard to skip because nothing ships without it).
 
-## 3. Resume Phase 3 — sequencing depth
+## 3. Sequencing / RNA-seq depth (updated December 2026)
 
-Once Sequencing Annotation passes its audit in step 1, the actual Phase 3 remaining work (per `MASTER_PLAN.md` §5) is:
-- RNA-seq differential expression module
+The RNA-seq differential-expression module now exists in the live app (GEO retrieval, reviewed metadata, R/DESeq2, Nextflow NGS runner), so the August 2026 "build it" item is superseded. Remaining depth work is verification and scale:
+- Keep verifying GEO/ENA recovery and DESeq2 outputs against live data
 - Larger file storage and more compute for bigger FASTQ inputs
-
-Write the manifest for RNA-seq differential expression before writing any code for it — this is the first module built entirely under the new process, so it's worth being disciplined about it as the template case.
+- Frontend UI for the ANN+XAI backend endpoint shipped in December 2026 (`docs/ANN_XAI.md`), with its gates and limitations surfaced in the UI
 
 ## 4. Cross-cutting gaps worth checking regardless of per-tool audit outcome
 

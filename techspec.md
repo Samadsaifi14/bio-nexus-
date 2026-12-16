@@ -1,9 +1,9 @@
 # Bio Nexus — Technical Specification
 
-**Version:** 3.0
-**Repos:** Monorepo at `bioai-platform/` — `frontend/` (Next.js 14 App Router, TypeScript) · `backend/` (FastAPI, async + thread workers)
-**Last Updated:** August 2026
-**Runtime status:** Phase 1–2 shipped, Phase 3 partial, Phase 4 partial, sequencing MVP, durable worker live, dark-only design system.
+**Version:** 3.1
+**Repos:** Monorepo at `bioai-platform/` — `frontend/` (Next.js 16.3.8 App Router, React 19.2, TypeScript 5.7) · `backend/` (FastAPI, async + thread + durable workers)
+**Last Updated:** 16 December 2026 (verified against the live site and code)
+**Runtime status:** Live on Vercel (bio-nexus-ebon.vercel.app, bionexus-phi.vercel.app) with the FastAPI backend on Hugging Face Spaces; 25-method catalog, GEO/RNA-seq DESeq2 workflows, durable worker, light sea-glass design system (see `design.md`), and a gated ANN+XAI backend endpoint (`POST /api/ann-xai/classify`, no frontend UI yet, not biologically validated).
 
 ---
 
@@ -20,10 +20,7 @@ bioai-platform/frontend/
 │   │   │   ├── layout.tsx                # App shell: collapsible sidebar + header
 │   │   │   ├── dashboard/page.tsx        # Stats, quick-tools grid, recent jobs
 │   │   │   ├── analyze/page.tsx          # Operation hub (all tools listed)
-│   │   │   ├── analyze/{tool}/page.tsx   # 17 tool pages:
-│   │   │   │   │                         #   admet alignment blast compare docking
-│   │   │   │   │                         #   domains function interactions md pairwise
-│   │   │   │   │                         #   pathway phylo primers sequencing structure
+│   │   │   ├── analyze/{tool}/page.tsx   # 27 analyze route dirs; catalog lists 25 methods (see appflow.md)
 │   │   │   │   │                         #   tools uniprot
 │   │   │   ├── wizard/page.tsx           # 8-step guided pipeline wizard
 │   │   │   ├── jobs/page.tsx             # Job list with filter tabs
@@ -37,7 +34,7 @@ bioai-platform/frontend/
 │   │   │   └── shared/[token]/page.tsx   # Public share link viewer
 │   │   ├── layout.tsx                    # Root layout (Geist fonts, providers)
 │   │   ├── providers.tsx                 # Auth + toast providers
-│   │   └── globals.css                   # Tailwind + dark semantic tokens + HUD glass
+│   │   └── globals.css                   # Tailwind + light sea-glass semantic tokens (legacy class names retained)
 │   ├── components/
 │   │   ├── ui/                           # Design-system kit: GlassPanel, HudPanel, HudLegend,
 │   │   │   │                             #   ClaySegmented, ClaySlider, ClayToggle, CriticalButton,
@@ -71,10 +68,11 @@ bioai-platform/frontend/
 │   │   └── animations.ts
 │   ├── types/                            # pipeline.ts, results.ts, audit.ts
 ├── sentry.client.config.ts · sentry.server.config.ts
-├── next.config.js                       # /api/backend rewrite → backend + Sentry wrapper
-└── package.json                         # deps: @phosphor-icons/react, @sentry/nextjs,
-                                          #   @supabase/ssr, @supabase/supabase-js, axios,
-                                          #   framer-motion, geist, lenis, three, react-hot-toast
+├── next.config.mjs                      # /api/backend rewrite → backend (HF Space fallback on Vercel) + Sentry wrapper
+└── package.json                         # next 16.3.8, react 19.2, tailwindcss 3.4.17,
+                                          #   @phosphor-icons/react, @sentry/nextjs, @supabase/*,
+                                          #   axios, framer-motion, gsap, geist, igv, lenis,
+                                          #   recharts, three, react-hot-toast
 ```
 
 ### `bioai-platform/backend` (Current Structure)
@@ -89,7 +87,7 @@ bioai-platform/backend/
 │   ├── logging_config.py          # JSON logging + request_id var
 │   ├── middleware.py              # RequestIDMiddleware (X-Request-Id)
 │   ├── worker.py                  # Durable job worker: python -m app.worker
-│   ├── routers/                   # 26 route modules (see API surface below)
+│   ├── routers/                   # 58 routers mounted in main.py (see API surface below)
 │   ├── services/
 │   │   ├── auth.py                # get_user_id / require_user_id (Supabase JWT),
 │   │   │                          #   X-API-Key auth (SHA-256 hashed keys)
@@ -182,7 +180,7 @@ NCBI_EMAIL=                       # required by NCBI Entrez policy
 NCBI_API_KEY=                     # optional, raises rate ceiling to 10 req/s
 REDIS_URL=                        # optional — caching silently disabled if unreachable
 
-CORS_ORIGIN=https://bioai-platform.vercel.app
+CORS_ORIGIN=https://bio-nexus-ebon.vercel.app
 ENVIRONMENT=development
 DEFAULT_MODEL=groq/llama-3.3-70b-versatile
 PRO_MODEL=claude-sonnet-4-20250514
@@ -228,6 +226,8 @@ Routers are mounted in `app/main.py` (many declare their own `prefix`):
 | `/api/function` | function_predict | `POST /predict`, `GET /status/{job_id}` |
 | `/api/admet` | admet | `POST /descriptors` |
 | `/api/audit` | audit | `POST /event`, `GET /insights` |
+| `/api/ann-xai` | ann_xai | `POST /classify` — gated ANN + explainable AI on user-supplied labelled tabular data; see `docs/ANN_XAI.md` |
+| `/api/ngs*`, `/api/rnaseq*`, `/api/geo*` | ngs / ngs_v2 / rnaseq_* / geo* | GEO retrieval, RNA-seq DESeq2, Nextflow NGS runner (see router modules) |
 | `/health` | main | `GET /health` (cache stats, queue depth, OpenMM status) |
 
 **Response envelope:** plain JSON bodies per endpoint (no generic `{data, error}` wrapper). Errors return `{"detail": ..., "request_id": ...}`; the frontend normalizes them in `lib/errors.ts`.
@@ -337,7 +337,7 @@ Types live in `src/types/` (`pipeline.ts`, `results.ts`, `audit.ts`) — e.g. `J
 
 ## CORS Configuration
 
-`app/main.py` allows `http://localhost:3000`, `http://localhost:3001`, `CORS_ORIGIN`, and `https://bioai-platform.vercel.app` with `allow_methods=["*"]`, `allow_headers=["*"]`, credentials enabled.
+`app/main.py` uses `settings.CORS_ORIGINS` from `app/config.py`; the default single origin is `https://bio-nexus-ebon.vercel.app`, overridable via `CORS_ORIGIN` / comma-separated `CORS_ORIGINS`.
 
 ## Error Codes Reference
 
@@ -357,7 +357,7 @@ Errors carry `request_id` (from `RequestIDMiddleware`) so support can correlate 
 ### Frontend — Vercel
 - Deployed from `bioai-platform/frontend/`; `NEXT_PUBLIC_API_URL` read at build time (rewrite forces clean rebuild).
 - Sentry DSN as `NEXT_PUBLIC_SENTRY_DSN`.
-- Production URL: https://bioai-platform.vercel.app
+- Production URLs: https://bio-nexus-ebon.vercel.app and https://bionexus-phi.vercel.app (both Vercel projects deploy `main` to production)
 
 ### Backend — Hugging Face Spaces
 - Space: `Samad14/bio-nexus-api` (SDK docker, `app_port: 7860`); Dockerfile installs OpenMM, RDKit, and pre-compiled PhyML from bioconda.

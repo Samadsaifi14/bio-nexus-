@@ -20,7 +20,9 @@ def _csv_env(name: str, default: str) -> tuple[str, ...]:
 
 class Settings:
     GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
+    GROQ_MODEL: str = os.getenv("GROQ_MODEL", "")
     GOOGLE_API_KEY: str = os.getenv("GOOGLE_API_KEY", "")
+    ANTHROPIC_API_KEY: str = os.getenv("ANTHROPIC_API_KEY", "")
     REDIS_URL: str = os.getenv("REDIS_URL", "redis://localhost:6379")
     SUPABASE_URL: str = _env_supabase_url or os.getenv("SUPABASE_URL", "")
     SUPABASE_SERVICE_ROLE_KEY: str = _env_supabase_key or os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")

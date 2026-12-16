@@ -1,6 +1,7 @@
 """Tool card manifests — machine-readable metadata for every tool in the platform."""
 
 import json
+from copy import deepcopy
 from pathlib import Path
 
 TOOL_CARDS_PATH = Path(__file__).parent / "tool_cards.json"
@@ -89,8 +90,8 @@ TOOL_CARDS = [
         "category": "analysis",
         "inputs": {"context": "AssembledContext"},
         "outputs": {"report": "FinalSynthesisReport"},
-        "external": "OpenAI GPT-4o via LiteLLM proxy",
-        "version": "gpt-4o",
+        "external": "Configured LLM provider(s); resolved at runtime",
+        "version": None,
         "cli_binary": None,
         "api_endpoint": "/api/ai/interpret",
     },
@@ -208,14 +209,23 @@ TOOL_CARDS = [
 
 
 def get_tool_cards() -> list[dict]:
-    return TOOL_CARDS
+    """Return curated scientific cards; API route discovery is a separate registry."""
+    cards = deepcopy(TOOL_CARDS)
+    for card in cards:
+        if card["id"] == "interpret":
+            from app.ai.llm_client import llm_client
+            status = llm_client.get_provider_status()
+            card["external"] = (
+                "Configured LLM providers: " + ", ".join(p["name"] for p in status["providers"])
+                if status["available"] else "No LLM provider configured"
+            )
+            card["version"] = ", ".join(p["model"] for p in status["providers"]) or None
+            card["provider_status"] = status
+    return cards
 
 
 def get_tool_card(tool_id: str) -> dict | None:
-    for card in TOOL_CARDS:
-        if card["id"] == tool_id:
-            return card
-    return None
+    return next((card for card in get_tool_cards() if card["id"] == tool_id), None)
 
 
 def write_tool_cards():

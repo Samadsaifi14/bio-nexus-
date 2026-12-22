@@ -5,7 +5,7 @@ import axios from 'axios';
 import toast from 'react-hot-toast';
 import { motion } from 'framer-motion';
 import { fadeUp, stagger } from '@/lib/animations';
-import { User, ChartBar as BarChart3, Key, Shield, CircleNotch as LoaderCircle, FloppyDisk as Save, Sun, Envelope as Mail, Building as Building2, SignOut as LogOut, CaretRight as ChevronRight, Lightning as Zap, Trash as Trash2, Plus, Copy } from '@phosphor-icons/react';
+import { User, ChartBar as BarChart3, Key, Shield, CircleNotch as LoaderCircle, FloppyDisk as Save, Sun, Envelope as Mail, Building as Building2, SignOut as LogOut, Trash as Trash2, Plus, Copy } from '@phosphor-icons/react';
 import { useAuth } from '@/contexts/auth';
 import { getSupabase } from '@/lib/supabase';
 import { useRouter } from 'next/navigation';
@@ -227,17 +227,6 @@ export default function SettingsPage() {
               <p className="text-[11px] text-text-muted mt-2">Resets daily at midnight UTC</p>
             </div>
 
-            {/* Pro upsell stub */}
-            <div className="flex items-center justify-between p-3.5 rounded-xl bg-accent-cyan/5 border border-accent-cyan/15 cursor-default">
-              <div className="flex items-center gap-2.5">
-                <Zap className="w-4 h-4 text-accent-cyan shrink-0" />
-                <div>
-                  <p className="text-sm font-medium text-text-primary">Need more capacity?</p>
-                  <p className="text-xs text-text-muted">Pro plan with higher limits — coming soon</p>
-                </div>
-              </div>
-              <ChevronRight className="w-4 h-4 text-text-muted shrink-0" />
-            </div>
           </div>
         </motion.section>
 

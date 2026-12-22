@@ -137,12 +137,13 @@
 }
 
 @layer base {
-  html { scroll-behavior: smooth; text-rendering: optimizeLegibility; -webkit-text-size-adjust: 100%; }
-  body { background: rgb(var(--bg-void)); color: rgb(var(--text-primary)); font-family: 'Trebuchet MS', 'Segoe UI', Arial, sans-serif; line-height: 1.55; overflow-x: hidden; }
+  html { scroll-behavior: smooth; text-rendering: optimizeLegibility; -webkit-text-size-adjust: 100%; overflow-x: clip; }
+  body { background: rgb(var(--bg-void)); color: rgb(var(--text-primary)); font-family: 'Trebuchet MS', 'Segoe UI', Arial, sans-serif; line-height: 1.55; overflow-x: clip; max-width: 100%; }
   h1, h2, h3, h4, h5, h6 { color: rgb(var(--text-primary)); font-family: 'Palatino Linotype', Palatino, Georgia, serif; font-weight: 400; }
   input, textarea, select { background: rgb(var(--bg-surface-0)); color: rgb(var(--text-primary)); border-color: rgb(var(--glass-border) / var(--glass-border-a)); }
   input::placeholder, textarea::placeholder { color: rgb(var(--text-muted)); opacity: 1; }
   code, pre, kbd, samp { font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
+  img, video, canvas, svg { max-width: 100%; }
   ::selection { background: var(--accent-cyan-20); color: rgb(var(--text-primary)); }
   :focus-visible { outline: 2px solid rgb(var(--accent-cyan)); outline-offset: 3px; }
   ::-webkit-scrollbar { width: 6px; height: 6px; }

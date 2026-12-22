@@ -208,6 +208,16 @@ frontend secrets, session replay, subscription cancellation, auto-renewal
 notice) is recorded in [`docs/COMPLIANCE_DPDP.md`](docs/COMPLIANCE_DPDP.md) —
 an engineering record, not legal advice.
 
+## Website polish
+
+Every public and workspace route carries its own page title and meta
+description (per-segment `layout.tsx` metadata), the site ships a favicon
+(`src/app/icon.svg`) and a custom 404 page, the landing header has a mobile
+menu, and horizontal overflow is clipped at the document level with wide
+tables/figures scrolling inside their own containers. Internal links are
+checked against the route tree; there is no phone number or public contact
+email on the site, so click-to-call/mailto do not apply yet.
+
 ## Contributing
 
 PRs welcome. Setup, test commands, and conventions are in

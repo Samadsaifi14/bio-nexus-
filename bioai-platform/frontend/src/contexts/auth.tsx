@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { getSupabase } from '@/lib/supabase';
+import toast from 'react-hot-toast';
 
 interface AuthContextType {
   user: User | null;
@@ -79,9 +80,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
       if (error) {
         console.error('Sign in error:', error.message);
+        toast.error('Sign in could not start. Please try again, or continue as guest.');
       }
     } catch {
       console.error('Sign in failed');
+      toast.error('Sign in could not start. Please try again, or continue as guest.');
     }
   };
 

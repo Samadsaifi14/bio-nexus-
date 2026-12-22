@@ -5,7 +5,7 @@ import { ImmersiveStory } from "@/components/experience/ImmersiveStory";
 import { WebGLCursor } from "@/components/experience/WebGLCursor";
 import Link from "next/link";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { ArrowRight, Atom, ChartScatter, Dna, MagnifyingGlass, ArrowUpRight } from "@phosphor-icons/react";
+import { ArrowRight, Atom, ChartScatter, Dna, MagnifyingGlass, ArrowUpRight, List, X } from "@phosphor-icons/react";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { ORG_ID, SOFTWARE_ID, SITE_NAME, SITE_URL, WEBPAGE_ID, WEBSITE_ID } from "@/lib/seo";
 
@@ -40,6 +40,7 @@ const reveal = { hidden: { opacity: 0, y: 24 }, visible: { opacity: 1, y: 0 } };
 
 export default function LandingPage() {
   const [selected, setSelected] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
   const reduceMotion = useReducedMotion();
   const method = methods[selected];
   const Icon = method.icon;
@@ -57,8 +58,18 @@ export default function LandingPage() {
             <Link href="#principles" className="bn-nav-link hidden md:inline-flex">How it works</Link>
             <Link href="/auth" className="bn-nav-link hidden md:inline-flex">Sign in</Link>
             <Link href="/analyze" className="bn-button bn-button-primary text-sm">Enter workspace <ArrowUpRight size={17} aria-hidden="true" /></Link>
+            <button type="button" className="bn-nav-link sm:hidden" aria-expanded={menuOpen} aria-label={menuOpen ? "Close menu" : "Open menu"} onClick={() => setMenuOpen(open => !open)}>{menuOpen ? <X size={22} aria-hidden="true" /> : <List size={22} aria-hidden="true" />}</button>
           </div>
         </nav>
+        {menuOpen && (
+          <nav aria-label="Mobile navigation" className="mx-auto flex max-w-7xl flex-col gap-1 px-5 pb-4 sm:hidden">
+            <Link href="#methods" className="bn-nav-link py-2" onClick={() => setMenuOpen(false)}>Methods</Link>
+            <Link href="#principles" className="bn-nav-link py-2" onClick={() => setMenuOpen(false)}>How it works</Link>
+            <Link href="/auth" className="bn-nav-link py-2" onClick={() => setMenuOpen(false)}>Sign in</Link>
+            <Link href="/privacy" className="bn-nav-link py-2" onClick={() => setMenuOpen(false)}>Privacy</Link>
+            <Link href="/terms" className="bn-nav-link py-2" onClick={() => setMenuOpen(false)}>Terms</Link>
+          </nav>
+        )}
       </header>
 
       <div id="main-content">
@@ -109,7 +120,7 @@ export default function LandingPage() {
         </section>
         <section className="bn-final-cta"><div className="mx-auto flex max-w-7xl flex-col justify-between gap-8 px-5 py-16 sm:px-8 md:flex-row md:items-end"><div><p className="bn-kicker">Your next question</p><h2>Take it into the workspace.</h2><p className="mt-3 text-sm text-text-secondary">Browse methods or start with a guided path.</p></div><Link href="/analyze" className="bn-button bn-button-primary self-start">Open workspace <ArrowUpRight size={18} aria-hidden="true" /></Link></div></section>
       </div>
-      <footer className="bn-footer"><div className="mx-auto flex max-w-7xl flex-col justify-between gap-4 px-5 py-8 sm:flex-row sm:px-8"><span>BioNexus · Built at Jamia Millia Islamia</span><div className="flex gap-6"><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link><Link href="/auth">Sign in</Link><span>© 2026 BioNexus</span></div></div></footer>
+      <footer className="bn-footer"><div className="mx-auto flex max-w-7xl flex-col justify-between gap-4 px-5 py-8 sm:flex-row sm:px-8"><span>BioNexus · Built at Jamia Millia Islamia</span><div className="flex gap-6"><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link><Link href="/auth">Sign in</Link><span>© {new Date().getFullYear()} BioNexus</span></div></div></footer>
       <JsonLd data={{ "@context": "https://schema.org", "@type": "WebPage", "@id": WEBPAGE_ID, url: `${SITE_URL}/`, name: "BioNexus: Bioinformatics research workspace", isPartOf: { "@id": WEBSITE_ID }, about: { "@id": SOFTWARE_ID }, mainEntity: { "@type": "SoftwareApplication", "@id": SOFTWARE_ID, name: SITE_NAME, applicationCategory: "ScienceApplication", applicationSubCategory: "Bioinformatics", operatingSystem: "Web", url: `${SITE_URL}/`, description: "Bioinformatics workspace for sequencing, sequence analysis and structural methods with result and provenance views.", featureList: ["NGS exploratory analysis and production planning", "BLAST similarity search", "Molecular docking", "Molecular dynamics", "Scientific result workspace"], creator: { "@id": ORG_ID } } }} />
     </main>
   );

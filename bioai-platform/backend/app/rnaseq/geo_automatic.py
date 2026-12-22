@@ -71,11 +71,12 @@ def _factor_table(characteristics, condition_values, chosen_key, modelled):
         levels = sorted(set(v for v in values if v), key=str.casefold)
         if len(levels) <= 1:
             continue  # constant in this matrix: cannot confound the contrast
-        numeric = []
-        for v in values:
+        numeric, present = [], [v for v in values if v and v.casefold() not in
+                                ('na', 'n/a', 'nan', 'none', 'unknown', 'missing', '-')]
+        for v in present:
             try: numeric.append(float(v.replace(',', '')))
-            except (ValueError, AttributeError): numeric = None; break
-        continuous = bool(numeric) and len(levels) > 10
+            except (ValueError, AttributeError): pass
+        continuous = len(levels) > 10 and present and len(numeric) >= 0.8 * len(present)
         entry = {'key': key, 'levels': levels[:50], 'level_count': len(levels),
                  'kind': 'continuous' if continuous else 'categorical',
                  'summary': (f'continuous, range {min(numeric):g}–{max(numeric):g}, {len(levels)} distinct values'

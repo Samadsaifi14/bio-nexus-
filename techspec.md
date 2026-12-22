@@ -356,7 +356,8 @@ Errors carry `request_id` (from `RequestIDMiddleware`) so support can correlate 
 
 ### Frontend — Vercel
 - Deployed from `bioai-platform/frontend/`; `NEXT_PUBLIC_API_URL` read at build time (rewrite forces clean rebuild).
-- Sentry DSN as `NEXT_PUBLIC_SENTRY_DSN`.
+- Sentry DSN as `NEXT_PUBLIC_SENTRY_DSN` (error reporting + tracing only; no session replay, `sendDefaultPii: false`).
+- Privacy/terms pages at `/privacy` and `/terms`; 18+/guardian-consent declaration gates sign-in and guest entry. DPDP self-audit: `docs/COMPLIANCE_DPDP.md`. No payments/subscriptions exist.
 - Production URLs: https://bio-nexus-ebon.vercel.app and https://bionexus-phi.vercel.app (both Vercel projects deploy `main` to production)
 
 ### Backend — Hugging Face Spaces

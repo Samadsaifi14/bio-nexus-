@@ -199,6 +199,15 @@ The interactive equivalents live in the frontend under `/analyze/*`.
 
 - **December 2026** — live Vercel deployments serve the question-led landing page and 25-method catalog; GEO/RNA-seq DESeq2 workflows and the gated ANN+XAI backend endpoint are in production code. Earlier milestone history is in `MASTER_PLAN.md` and `IMPLEMENTATION_LOG.md`.
 
+## Privacy & compliance
+
+BioNexus is free (no paid plans, subscriptions or payments). Sign-in and guest
+entry require an 18-or-over / guardian-consent declaration; see the live
+`/privacy` notice and `/terms` page. A DPDP Act self-audit (children's data,
+frontend secrets, session replay, subscription cancellation, auto-renewal
+notice) is recorded in [`docs/COMPLIANCE_DPDP.md`](docs/COMPLIANCE_DPDP.md) —
+an engineering record, not legal advice.
+
 ## Contributing
 
 PRs welcome. Setup, test commands, and conventions are in

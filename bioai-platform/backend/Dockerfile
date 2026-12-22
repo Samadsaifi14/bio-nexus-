@@ -80,6 +80,22 @@ RUN wget -q https://github.com/lh3/minimap2/releases/download/v2.28/minimap2-2.2
     chmod +x /usr/local/bin/minimap2 && \
     rm -rf /tmp/minimap2*
 
+# RNA-seq FASTQ pipeline tools (Nextflow DSL2 + fastp + Salmon). The Space has
+# no Docker-in-Docker, so Nextflow uses its local executor inside this fat
+# image. Production user FASTQ remains gated in code (demo_only by default);
+# these tools enable the capped synthetic demo and capped jobs if enabled.
+RUN apt-get update && apt-get install -y --no-install-recommends openjdk-17-jre-headless unzip \
+    && rm -rf /var/lib/apt/lists/*
+RUN wget -q https://github.com/nextflow-io/nextflow/releases/download/v24.10.5/nextflow-24.10.5-dist -O /usr/local/bin/nextflow \
+    && chmod +x /usr/local/bin/nextflow
+RUN wget -q https://opengene.org/fastp/fastp -O /usr/local/bin/fastp \
+    && chmod +x /usr/local/bin/fastp && fastp --version
+RUN wget -q https://github.com/COMBINE-lab/salmon/releases/download/v1.10.0/salmon-1.10.0_linux_x86_64.tar.gz -O /tmp/salmon.tar.gz \
+    && tar xzf /tmp/salmon.tar.gz -C /opt --no-same-owner \
+    && ln -s /opt/salmon-latest_linux_x86_64/bin/salmon /usr/local/bin/salmon \
+    && rm /tmp/salmon.tar.gz && salmon --version
+ENV NXF_HOME=/tmp/nextflow-home NXF_ANSI_LOG=false
+
 # Download pre-compiled PhyML binary from bioconda
 RUN wget -qO /tmp/phyml.tar.bz2 \
       https://anaconda.org/bioconda/phyml/3.3.20220408/download/linux-64/phyml-3.3.20220408-h9bc3f66_3.tar.bz2 && \

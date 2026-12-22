@@ -29,7 +29,7 @@ from app.ngs.assays import AssayRouter, SMALL_RNA_PATTERN, SMALL_RNA_GUIDANCE
 from app.ngs.orchestrator import build_dag, wgs_wes_germline_stages
 from app.ngs.production import build_production_plan, evaluate_clinical_evidence
 from app.ngs.execution import artifact_manifest, executor_capabilities, get_run, submit_run
-from app.ngs import nextflow_runner
+from app.ngs import fastq_runner, nextflow_runner
 from app.services.auth import get_user_id, require_user_id
 from app.ngs.visualization import build_visualization
 from app.models.responses import (
@@ -402,6 +402,52 @@ def nextflow_run_artifact(run_id: str, artifact_id: str, user_id: str = Depends(
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="artifact not found") from exc
     return FileResponse(path, media_type=spec["media_type"], filename=path.name)
+
+
+@router.get("/rnaseq-fastq/capabilities")
+def rnaseq_fastq_capabilities():
+    """Honest FASTQ capability: demo vs gated production user FASTQ."""
+    return fastq_runner.capabilities()
+
+
+@router.post("/rnaseq-fastq/demo")
+def rnaseq_fastq_demo(user_id: str = Depends(require_user_id)):
+    """Run the capped synthetic FASTQ demo through the real Nextflow pipeline."""
+    try:
+        run = fastq_runner.submit_demo(user_id)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {
+        "run_id": run["run_id"], "state": run["state"], "workflow": run["workflow"],
+        "mode": run["mode"], "dataset_label": run["dataset_label"],
+        "expires_at": run["expires_at"],
+        "message": "Real Nextflow DSL2 FASTQ demo submitted (fastp -> Salmon -> "
+                   "tximport -> DESeq2). Synthetic positive control; no fallback was used.",
+    }
+
+
+@router.get("/rnaseq-fastq/runs/{run_id}")
+def rnaseq_fastq_run(run_id: str, user_id: str = Depends(require_user_id)):
+    try:
+        return fastq_runner.get_run(run_id, user_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="FASTQ run not found") from exc
+
+
+@router.post("/rnaseq-fastq/runs/{run_id}/cancel")
+def rnaseq_fastq_cancel(run_id: str, user_id: str = Depends(require_user_id)):
+    try:
+        return fastq_runner.cancel_run(run_id, user_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="FASTQ run not found") from exc
+
+
+@router.get("/rnaseq-fastq/runs/{run_id}/artifacts")
+def rnaseq_fastq_artifacts(run_id: str, user_id: str = Depends(require_user_id)):
+    try:
+        return fastq_runner.artifact_manifest(run_id, user_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="FASTQ run not found") from exc
 
 
 @router.post("/production/submit", response_model=NgsProductionSubmitResponse)

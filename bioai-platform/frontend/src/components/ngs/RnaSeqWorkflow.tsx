@@ -7,6 +7,7 @@ import { RnaSeqExpressionWorkspace } from '@/components/results/RnaSeqExpression
 import { longApi } from '@/lib/api';
 import { parseExpressionResult, type RnaSeqExpressionResult } from '@/lib/rnaseqExpressionApi';
 import RnaSeqProductionPanel from './RnaSeqProductionPanel';
+import FastqDemoPanel from './FastqDemoPanel';
 import DiseaseClassifierPanel from './DiseaseClassifierPanel';
 import ExplanationReportPanel from './ExplanationReportPanel';
 
@@ -181,7 +182,7 @@ export default function RnaSeqWorkflow() {
             <details className="mt-1"><summary className="cursor-pointer text-text-muted">MD5 checksums</summary>{run.fastq_files.map((file, index) => <p key={file.url} className="break-all font-mono text-[11px]">Mate {index + 1}: {file.md5}</p>)}</details>
           </div>)}</div>
         </details>
-        <p className="text-xs text-text-muted">No count matrix was generated and no DESeq2 result was evaluated. To continue, stage these FASTQ files in the private RNA-seq input store and configure a persistent nf-core/rnaseq executor. BioNexus will not automatically download or submit approximately 40 GB of data.</p>
+        <p className="text-xs text-text-muted">No count matrix was generated and no DESeq2 result was evaluated for this study. The FASTQ → Salmon → tximport → DESeq2 Nextflow pipeline exists and runs free on a capped synthetic demo (advanced panel below); production user FASTQ of this size stays gated behind a budget-capped compute decision. BioNexus will not automatically download or submit approximately 40 GB of data.</p>
         <button type="button" className="btn-secondary" onClick={() => { const panel = document.getElementById('rnaseq-advanced') as HTMLDetailsElement | null; if (panel) { panel.open = true; panel.scrollIntoView({ behavior: 'smooth' }); } }}>Open raw-read execution setup</button>
       </section>}
       {prepared?.status === 'ready' && <div className="space-y-3 text-sm">
@@ -256,6 +257,7 @@ export default function RnaSeqWorkflow() {
     {analysis && <ExplanationReportPanel accession={selectedAccession || DEMO.accession} analysis={analysis} />}
     <details id="rnaseq-advanced" className="data-card p-5"><summary className="cursor-pointer text-sm">Advanced: recover a saved analysis or process raw sequencing reads</summary>
       <form className="mt-4 flex flex-wrap gap-2" onSubmit={event => { event.preventDefault(); setAnalysis(null); setPrepared(null); setJob(null); setJobId(resume.trim()); }}><input aria-label="Saved RNA-seq job ID" value={resume} onChange={event => setResume(event.target.value)} placeholder="Saved job ID" className="scientific-select flex-1" /><button disabled={!resume.trim() || running} className="btn-primary disabled:opacity-40">Resume analysis</button></form>
+      <FastqDemoPanel />
       <RnaSeqProductionPanel />
     </details>
   </div>;

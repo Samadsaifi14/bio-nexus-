@@ -1,0 +1,353 @@
+{
+  "artifacts": [
+    {
+      "bytes": 6134,
+      "path": "gene_counts.tsv",
+      "sha256": "1d6e4201d98916b6b59cc4272aa44832987c0d7303e46d6cd5541f6d7d5af2c3"
+    },
+    {
+      "bytes": 2963,
+      "path": "deseq2_out/analysis_summary.json",
+      "sha256": "600fa6857a0dc95c738a2581d9fca307fa953643afec7ecfe7e85740eed1b6d0"
+    },
+    {
+      "bytes": 61005,
+      "path": "deseq2_out/dds_fitted.rds",
+      "sha256": "7c1a18b9deb812d824e6d21c45858f7d35e0fd6e4b0247756e6b43a38689269c"
+    },
+    {
+      "bytes": 29557,
+      "path": "deseq2_out/deseq2_all_results.tsv",
+      "sha256": "95a86c2f20802e8482703d560564a8056efdb15b5e3cfcae77552fc9f4a2b4f7"
+    },
+    {
+      "bytes": 7217,
+      "path": "deseq2_out/deseq2_significant.tsv",
+      "sha256": "45cb605f4070604c05cba2554ec498c220dd374ff9514d28adc08084d5c62690"
+    },
+    {
+      "bytes": 1069,
+      "path": "deseq2_out/design_audit.json",
+      "sha256": "6759e8d25300353039e4776ed451340f2e278eb1ff92d92e1086eb80611edea2"
+    },
+    {
+      "bytes": 36277,
+      "path": "deseq2_out/dispersion_plot.pdf",
+      "sha256": "9e7ccb5603a3db06d8e230370f6af8ef9475216079833146f090e2089d70e71c"
+    },
+    {
+      "bytes": 108354,
+      "path": "deseq2_out/dispersion_plot.png",
+      "sha256": "57a6314ffc9e85155a5ce52697cfb2771b7942f25e2753d27005d34183ce6769"
+    },
+    {
+      "bytes": 212950,
+      "path": "deseq2_out/dispersion_plot.svg",
+      "sha256": "6b74fb680779af00a3db156aa0bb15632dca141e5c4d620c7ee4882975a69360"
+    },
+    {
+      "bytes": 196,
+      "path": "deseq2_out/execution_versions.json",
+      "sha256": "b44962b8e38a24a7d501fd82954535f4e70c9c18539bfcb8a604f013cfac4d79"
+    },
+    {
+      "bytes": 10035,
+      "path": "deseq2_out/expression_heatmap.pdf",
+      "sha256": "40cb4c354ce1ee423907932d7fd8d3b16c54e8847eb49b5de8d6819d00e2bb27"
+    },
+    {
+      "bytes": 195493,
+      "path": "deseq2_out/expression_heatmap.png",
+      "sha256": "9d558bb16aaf661f4ae6c051e7f67d5004da7f2d113e08ef74b6343f0571e3b7"
+    },
+    {
+      "bytes": 219534,
+      "path": "deseq2_out/expression_heatmap.svg",
+      "sha256": "641983b7ebd6b6290236db023b9c63be65da5da90293c691dd148f86590a2aad"
+    },
+    {
+      "bytes": 3013,
+      "path": "deseq2_out/go_annotation_metadata.json",
+      "sha256": "0d799a17e1d8a453dcac585f8b60a4c3a217dc4ea747303a3b23a1716ea4a5e6"
+    },
+    {
+      "bytes": 1,
+      "path": "deseq2_out/go_background.tsv",
+      "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+    },
+    {
+      "bytes": 119,
+      "path": "deseq2_out/go_enrichment_all.tsv",
+      "sha256": "6dcff551b2a6918a10f4c45bf8245a22230e2a87dc0420a90fa6ab6ef932660a"
+    },
+    {
+      "bytes": 119,
+      "path": "deseq2_out/go_enrichment_significant.tsv",
+      "sha256": "6dcff551b2a6918a10f4c45bf8245a22230e2a87dc0420a90fa6ab6ef932660a"
+    },
+    {
+      "bytes": 1249,
+      "path": "deseq2_out/go_enrichment_summary.json",
+      "sha256": "33c13eb04c51c22fc78469d14733d3e6bfd397215306a2e37330aac730f08b64"
+    },
+    {
+      "bytes": 11133,
+      "path": "deseq2_out/go_gene_mapping.tsv",
+      "sha256": "7cb0c1fe141df2c216f032d9016ea656e24b06721cb56edbbc0bae5656a7a518"
+    },
+    {
+      "bytes": 12,
+      "path": "deseq2_out/heatmap_exclusions.tsv",
+      "sha256": "c646f4226ce665649536f96e719ef276b6f776a30396a0b95052bb0d51356cf1"
+    },
+    {
+      "bytes": 4254,
+      "path": "deseq2_out/heatmap_gene_selection.tsv",
+      "sha256": "ef856e377debc3f08c842afe64ccf186b69ebb901b7227e4b8c3148ff0981122"
+    },
+    {
+      "bytes": 4744,
+      "path": "deseq2_out/heatmap_matrix_zscore.tsv",
+      "sha256": "57d96d2421fac79cd96cfc7a4542714f057e8f4f2b9760dab564a15bb4ed8f78"
+    },
+    {
+      "bytes": 186,
+      "path": "deseq2_out/library_sizes.tsv",
+      "sha256": "3aec19920078e914aa5f47a4d146ffbcf121483138c064d871eb201a7d9064c4"
+    },
+    {
+      "bytes": 15587,
+      "path": "deseq2_out/ma_plot.pdf",
+      "sha256": "d813e21ea1482df2867c627021b3fdc9f3ee941a0fca3d8c870c699625d4d77a"
+    },
+    {
+      "bytes": 71834,
+      "path": "deseq2_out/ma_plot.png",
+      "sha256": "76d4557d8cbf33f3787d9eccdafb72fa953d01a0004dda973605908a59fe273c"
+    },
+    {
+      "bytes": 99720,
+      "path": "deseq2_out/ma_plot.svg",
+      "sha256": "3115c6725da5000786350a314c8e6c3122673dc20ef969768783fa9fb886d4c1"
+    },
+    {
+      "bytes": 20723,
+      "path": "deseq2_out/normalization_factors.tsv",
+      "sha256": "573011bb436133300657d3f15ba7bff1f11fdbf47c3fd64f65ea81be4bd8accf"
+    },
+    {
+      "bytes": 20269,
+      "path": "deseq2_out/normalized_counts.tsv",
+      "sha256": "dd78340954ae7268a32f642627a6875fc48de60a359eb66e1ca9883ca6047762"
+    },
+    {
+      "bytes": 4993,
+      "path": "deseq2_out/pca.pdf",
+      "sha256": "6df546663b79ec902dad137cfa5a36073a66deb49c5ac88bca218a87f3aef9bb"
+    },
+    {
+      "bytes": 54322,
+      "path": "deseq2_out/pca.png",
+      "sha256": "468acacadefd4611f87ca935aa8524704fdba46cbbd9f13517a3c749e0f17ab3"
+    },
+    {
+      "bytes": 66980,
+      "path": "deseq2_out/pca.svg",
+      "sha256": "5a0eb54f720f03e368197468916f26033c593f2c6c17c2512c6b667a4dd59929"
+    },
+    {
+      "bytes": 419,
+      "path": "deseq2_out/pca_coordinates.tsv",
+      "sha256": "e7914c4cee3504c2f05e1568e50deb38af7f390021603cc08649113430f05a53"
+    },
+    {
+      "bytes": 6773,
+      "path": "deseq2_out/sample_distance_heatmap.pdf",
+      "sha256": "57460f185ef80e1a0b8925040ca6999682ea7995dbcd48ae1bedff0ffa608897"
+    },
+    {
+      "bytes": 84665,
+      "path": "deseq2_out/sample_distance_heatmap.png",
+      "sha256": "ebe18665e5a68f687a3751e286dac5f14135a463c1e364cc510ed086ba69c878"
+    },
+    {
+      "bytes": 124441,
+      "path": "deseq2_out/sample_distance_heatmap.svg",
+      "sha256": "b4955c4b8a2ed40a0640c67d264a12b017a833f3ca2c6df975ebbf8cfc829a6d"
+    },
+    {
+      "bytes": 599,
+      "path": "deseq2_out/sample_distance_matrix.tsv",
+      "sha256": "b292821b883be37b8a097d9772053f8f7f212f4701681eb5874dc7e00fc3bf5a"
+    },
+    {
+      "bytes": 2113,
+      "path": "deseq2_out/sessionInfo.txt",
+      "sha256": "dbd6f06ac63f7f80c80d45e4620d049d22fd7b8b4f2b53ea3fef373ad5c5579e"
+    },
+    {
+      "bytes": 162,
+      "path": "deseq2_out/size_factors.tsv",
+      "sha256": "89202d7df40de70f30cdc0eb2a56dc4cf76da4b1b8df9e9d990d061553975c46"
+    },
+    {
+      "bytes": 8665,
+      "path": "deseq2_out/volcano.pdf",
+      "sha256": "f8ccd6defd9ce22902cbb6e23dd0b285967db8eca2e6439f163581bc707893dd"
+    },
+    {
+      "bytes": 63229,
+      "path": "deseq2_out/volcano.png",
+      "sha256": "ac3f816e7398b1bd4b220773b9357e0509a5fc3fa4c60dc94c049fc5e0615b60"
+    },
+    {
+      "bytes": 105005,
+      "path": "deseq2_out/volcano.svg",
+      "sha256": "c9358dec227888fb8e0d304a2f89afe4fad7b266506d264541f1e800d30e712f"
+    },
+    {
+      "bytes": 32870,
+      "path": "deseq2_out/volcano_plot_data.tsv",
+      "sha256": "3497e0abc81bee7b9dcc2220e31715b4336efde855591b64f0a172f5b4841ebc"
+    }
+  ],
+  "claim": "Execution is proven by pipeline_info/trace.txt showing all seven processes with exit 0, not by this manifest. Research use only; not a clinical diagnosis.",
+  "contrast": {
+    "reference": "control",
+    "test": "treated"
+  },
+  "generated_at": "2026-12-22T22:11:32.517123+00:00",
+  "inputs": {
+    "conditions": {
+      "control": 3,
+      "treated": 3
+    },
+    "files": {
+      "CTRL1:fastq_1": {
+        "bytes": 208146,
+        "path": "<run-dir>/inputs/CTRL1_R1.fastq.gz",
+        "records": 6000,
+        "sha256": "7857b96fd666686eb4ddbd3decbeeab5f6f94909481bc2aa2f75d9f55160af2a"
+      },
+      "CTRL1:fastq_2": {
+        "bytes": 208605,
+        "path": "<run-dir>/inputs/CTRL1_R2.fastq.gz",
+        "records": 6000,
+        "sha256": "a4eece95dbacdeb15b8b03f3819c54cfcb2cc2263a6c702dedc79a3acc6dbfe3"
+      },
+      "CTRL2:fastq_1": {
+        "bytes": 207055,
+        "path": "<run-dir>/inputs/CTRL2_R1.fastq.gz",
+        "records": 6000,
+        "sha256": "655002885bec72db5e24a8f071c6bf613a213ecbed5be7440ab8332abf65faa3"
+      },
+      "CTRL2:fastq_2": {
+        "bytes": 207623,
+        "path": "<run-dir>/inputs/CTRL2_R2.fastq.gz",
+        "records": 6000,
+        "sha256": "9c76ae9a398f641748a76341b5bd4596a09454afea89659090328480f09e3a0d"
+      },
+      "CTRL3:fastq_1": {
+        "bytes": 207029,
+        "path": "<run-dir>/inputs/CTRL3_R1.fastq.gz",
+        "records": 6000,
+        "sha256": "a21b81828f82e7d0037ef3b9e0094a1e1c05b5d68f69b859ff7601e56a85d763"
+      },
+      "CTRL3:fastq_2": {
+        "bytes": 207628,
+        "path": "<run-dir>/inputs/CTRL3_R2.fastq.gz",
+        "records": 6000,
+        "sha256": "2aae52c02dacabf6d52b2b8bbd8114556f5a57982afc791db0fda0192cb8f9dc"
+      },
+      "TREAT1:fastq_1": {
+        "bytes": 205495,
+        "path": "<run-dir>/inputs/TREAT1_R1.fastq.gz",
+        "records": 6000,
+        "sha256": "25e642974949b5d0a04e56158ef9d0976fa7ff3cc01d0cf265388c932ff6ac32"
+      },
+      "TREAT1:fastq_2": {
+        "bytes": 205795,
+        "path": "<run-dir>/inputs/TREAT1_R2.fastq.gz",
+        "records": 6000,
+        "sha256": "00384c6bf0f87b28dab94b3949676c908e6d5b329a3885fa376483399ef2c0f3"
+      },
+      "TREAT2:fastq_1": {
+        "bytes": 205209,
+        "path": "<run-dir>/inputs/TREAT2_R1.fastq.gz",
+        "records": 6000,
+        "sha256": "8e6718a6aa5cc13d8a48d58bfc07f2aab962fc3ed741973b416f4293cd24642c"
+      },
+      "TREAT2:fastq_2": {
+        "bytes": 205223,
+        "path": "<run-dir>/inputs/TREAT2_R2.fastq.gz",
+        "records": 6000,
+        "sha256": "55e8c6ee36d76dfe1efdcb8054d2036390a13883a01845791b91072019befd89"
+      },
+      "TREAT3:fastq_1": {
+        "bytes": 203008,
+        "path": "<run-dir>/inputs/TREAT3_R1.fastq.gz",
+        "records": 6000,
+        "sha256": "0804c9a4bcb74e4a3214cefd6049ff04081e0ba72c8b6daf13d19b6bf7069e1f"
+      },
+      "TREAT3:fastq_2": {
+        "bytes": 203367,
+        "path": "<run-dir>/inputs/TREAT3_R2.fastq.gz",
+        "records": 6000,
+        "sha256": "a2729b51402ab979436c3bac1112325c7dd58e277e21639abfc22056cd2f8680"
+      },
+      "samplesheet": {
+        "bytes": 613,
+        "path": "samplesheet.csv",
+        "samples": 6,
+        "sha256": "e223a2673599a53c67e356e65ada74418b50cf5926742548b2f06e24db5ffe4a"
+      },
+      "transcriptome": {
+        "bytes": 218160,
+        "path": "transcriptome.fa",
+        "sha256": "dd97e05c286d060a9581e42fba297ef051a861e0ed597de444e7ef5dcf35495f",
+        "transcripts": 240
+      },
+      "tx2gene": {
+        "bytes": 3862,
+        "mappings": 240,
+        "path": "tx2gene.tsv",
+        "sha256": "aff5ba578abe85a7ec9d951faa664fa9d2c74b9a7d9376dc0b05473587902809"
+      }
+    }
+  },
+  "method": "fastp QC/trim -> Salmon quantification -> tximport (countsFromAbundance=no, length offsets) -> DESeq2 core. TPM reported for inspection only; never rounded into counts.",
+  "processes": [
+    "VALIDATE_INPUTS",
+    "FASTP_QC_TRIM",
+    "SALMON_INDEX",
+    "SALMON_QUANT",
+    "TXIMPORT_COUNTS",
+    "DESEQ2_CORE",
+    "PACKAGE_PROVENANCE"
+  ],
+  "temporary_data_policy": {
+    "database": "accession/job ID, checksums, parameters, versions, state and expiry only; raw datasets are never stored permanently by default",
+    "intermediates": "trimmed FASTQ and Salmon index deleted after result verification",
+    "raw_fastq": "deleted after successful processing or failed-job cleanup",
+    "result_package": "retained for the recorded download window (default 24 h), then swept"
+  },
+  "tool_versions": {
+    "versions_deseq2.txt": "R 4.3.3 DESeq2 1.42.0",
+    "versions_fastp_CTRL1.txt": "fastp 1.4.0",
+    "versions_fastp_CTRL2.txt": "fastp 1.4.0",
+    "versions_fastp_CTRL3.txt": "fastp 1.4.0",
+    "versions_fastp_TREAT1.txt": "fastp 1.4.0",
+    "versions_fastp_TREAT2.txt": "fastp 1.4.0",
+    "versions_fastp_TREAT3.txt": "fastp 1.4.0",
+    "versions_salmon_index.txt": "salmon 1.10.0",
+    "versions_salmon_quant_CTRL1.txt": "salmon 1.10.0",
+    "versions_salmon_quant_CTRL2.txt": "salmon 1.10.0",
+    "versions_salmon_quant_CTRL3.txt": "salmon 1.10.0",
+    "versions_salmon_quant_TREAT1.txt": "salmon 1.10.0",
+    "versions_salmon_quant_TREAT2.txt": "salmon 1.10.0",
+    "versions_salmon_quant_TREAT3.txt": "salmon 1.10.0",
+    "versions_tximport.txt": "R 4.3.3 tximport 1.30.0",
+    "versions_validate.txt": "Python 3.15.2"
+  },
+  "workflow": "bionexus/rnaseq-fastq"
+}

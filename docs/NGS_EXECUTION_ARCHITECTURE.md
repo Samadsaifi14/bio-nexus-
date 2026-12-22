@@ -1,8 +1,10 @@
 # NGS execution architecture — free-tier plan and limits
 
-Status: implemented for the GEO count-matrix path (2026-12-23). FASTQ /
-Nextflow production execution remains **planning-only**; nothing in this
-document provisions paid compute. Research use only — outputs are
+Status: implemented for the GEO count-matrix path (2026-12-23) and for the
+FASTQ -> Salmon -> tximport -> DESeq2 Nextflow pipeline as a capped
+synthetic demo (2026-12-23, see section 11). Production user FASTQ remains
+gated behind a budget-capped compute decision; nothing here provisions
+paid compute. Research use only — outputs are
 differential-expression statistics, **not a clinical diagnosis**, and no
 medical/translational validity is claimed for any individual result.
 
@@ -131,11 +133,13 @@ Counts come from the queue itself, so quotas survive restarts.
 | Oracle Cloud ARM free tier | Free with asterisks | Always-on worker | Capacity/availability and account-reclamation caveats; not relied on |
 | Vercel / Supabase functions | Free tiers | Orchestration, metadata, webhooks only | Timeouts/memory rule out DESeq2/FASTQ compute |
 
-Production FASTQ (nf-core/rnaseq with STAR, human references) remains the
-paid step: it needs ≥32 GB RAM per alignment, persistent scratch and
-reference indexes. Decision for Samad: pick a monthly budget cap
-(e.g. HF Jobs prepaid $5–10) before any of §7 is wired up; until then the
-raw-reads path stays an honest "recovery route identified, not submitted".
+Production user FASTQ at scale remains the paid step: human references,
+persistent scratch and reference indexes (STAR would need ≥32 GB RAM per
+alignment and is not the route; Salmon quantification is). Decision for
+Samad: pick a monthly budget cap (e.g. HF Jobs prepaid $5–10, or Modal
+$30/mo credit with credit-exhaustion degrading to queue-closed) before
+`BIONEXUS_FASTQ_USER_JOBS=enabled` is set; until then only the capped
+synthetic demo runs, labelled as such in API and UI.
 
 ## 8. Medical / translational limits
 
@@ -179,3 +183,51 @@ shows `cell_line`.
 4. **Paid decision point**: budget-capped HF Jobs/Modal executor for
    FASTQ/Salmon/Nextflow production; fat-image + local-executor Nextflow
    demo in CI first. Nothing here auto-enables.
+
+
+## 11. FASTQ pipeline — implemented and executed (2026-12-23)
+
+The missing FASTQ -> counts block is built:
+`bioai-platform/backend/app/ngs/workflows/rnaseq-fastq/main.nf` is a
+Nextflow DSL2 workflow with seven processes — `VALIDATE_INPUTS`,
+`FASTP_QC_TRIM` (per sample), `SALMON_INDEX`, `SALMON_QUANT` (per sample,
+`--validateMappings`), `TXIMPORT_COUNTS`, `DESEQ2_CORE` (the existing
+BioNexus DESeq2 core in Salmon/tximport mode with length offsets,
+`countsFromAbundance="no"`; TPM inspection-only, never rounded into
+counts), `PACKAGE_PROVENANCE` (manifest, checksums, versions, cleanup
+inventory). Per-sample steps parallelise; DESeq2 runs once on the coherent
+gene-by-sample matrix. The fat tool image
+(`workflows/rnaseq-fastq/Dockerfile`, also baked into the backend image)
+carries Nextflow 24.10.5 + Java 17 + fastp + Salmon 1.10.0 + R/DESeq2/
+tximport, with Nextflow's local executor (no Docker-in-Docker on the
+Space). STAR remains documented-only (≥32 GB RAM).
+
+Executed for real on the in-repo synthetic positive control (240 synthetic
+genes, 6 samples, 6,000 read pairs/sample, planted ×4/÷4 fold changes,
+fixed seed; licence-clean, not biological data): exit 0 in ~52 s, all
+seven processes COMPLETED in `pipeline_info/trace.txt` (17 tasks), count
+matrix 240×6, DESeq2 recovered 30/30 planted up-regulated and 14/30
+planted down-regulated genes at padj<0.05 with 0 false positives.
+Evidence is committed under `workflows/rnaseq-fastq/evidence/` and CI
+(`.github/workflows/rnaseq-fastq-pipeline.yml`) re-executes it on changes
+(verification only — Actions is never a user-job backend).
+
+API/orchestrator (`app/ngs/fastq_runner.py`, routes
+`/api/ngs/v2/rnaseq-fastq/*`): capabilities report tool availability and
+mode precisely; default mode is `demo_only` — the capped synthetic demo
+runs free wherever the tools are installed, arbitrary user FASTQ is gated
+behind `BIONEXUS_FASTQ_USER_JOBS=enabled` plus caps (default 12 samples,
+200 MB total FASTQ, 1 concurrent job, 30 min timeout, 24 h result TTL).
+Jobs have a state machine (SUBMITTED/RUNNING/SUCCEEDED/FAILED/CANCELLING/
+CANCELLED/EXPIRED), cancellation kills the process group, and raw/trimmed
+FASTQ plus the Salmon index and Nextflow work dir are deleted on success,
+failure and cancel; result packages expire and are swept. A run is
+labelled a Nextflow execution only when exit 0 and the trace contains all
+seven processes. The RNA-seq page shows the demo/gated labelling in the
+advanced panel; GEO raw-read recovery text states the same gate.
+
+Remaining paid decision (unchanged): enabling production user FASTQ at
+real scale needs Samad's budget cap first — HF Jobs prepaid $5–10
+(~$0.01–0.03/h class) or Modal credit-only. Until then the honest claim
+is: GEO-to-report end-to-end free; FASTQ-to-report end-to-end proven on
+the capped synthetic demo, gated for production user data.

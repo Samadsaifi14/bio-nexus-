@@ -42,6 +42,8 @@ def test_valid_acc_cgi_uses_documented_gsm_scope():
     sample_text = "^SAMPLE = " + sample_tail
 
     def respond(request):
+        if "/geo/rnaseq_counts/" in request.url.path:
+            return httpx.Response(404, text="No NCBI beta matrix")
         if request.url.host != "www.ncbi.nlm.nih.gov":
             pytest.fail(f"Unexpected fallback request: {request.url}")
         assert request.url.params.get("view") == "quick"
@@ -101,6 +103,8 @@ def test_html_200_from_acc_cgi_falls_back_to_family_soft():
             return httpx.Response(200, text="<!doctype html><html><title>Request rejected</title></html>")
         if request.url.path.endswith("_family.soft.gz"):
             return httpx.Response(200, content=archive)
+        if "/geo/rnaseq_counts/" in request.url.path:
+            return httpx.Response(404, text="No NCBI beta matrix")
         pytest.fail(f"Unexpected GEO request: {request.url}")
 
     result = run_fetch(respond)
@@ -171,6 +175,8 @@ def test_series_matrix_metadata_fallback_and_supplement_listing():
             return httpx.Response(404, text="No manifest")
         if request.url.path.endswith("/suppl/"):
             return httpx.Response(200, text='<html><a href="GSE336901_Fig3_FFPE_raw_counts_matrix_GEO.csv.gz">raw counts</a></html>')
+        if "/geo/rnaseq_counts/" in request.url.path:
+            return httpx.Response(404, text="No NCBI beta matrix")
         pytest.fail(f"Unexpected request: {request.url}")
 
     result = run_fetch(respond)
@@ -217,6 +223,8 @@ def test_entrez_metadata_fallback_and_filelist_manifest():
                 return httpx.Response(200, json=search_result)
             if request.url.path.endswith("/esummary.fcgi"):
                 return httpx.Response(200, json=summary_result)
+        if "/geo/rnaseq_counts/" in request.url.path:
+            return httpx.Response(404, text="No NCBI beta matrix")
         pytest.fail(f"Unexpected request: {request.url}")
 
     result = run_fetch(respond)
@@ -238,6 +246,8 @@ def test_verified_gse336901_snapshot_is_used_only_after_live_routes_fail():
             return httpx.Response(404, text="Not found")
         if request.url.host == "eutils.ncbi.nlm.nih.gov":
             return httpx.Response(200, json={"esearchresult": {"idlist": []}})
+        if "/geo/rnaseq_counts/" in request.url.path:
+            return httpx.Response(404, text="No NCBI beta matrix")
         pytest.fail(f"Unexpected request: {request.url}")
 
     result = run_fetch(respond)

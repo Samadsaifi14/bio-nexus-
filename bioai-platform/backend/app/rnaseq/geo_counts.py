@@ -233,8 +233,8 @@ async def _probe_ncbi_beta_counts(client: httpx.AsyncClient, accession: str,
     for candidate in ncbi_beta_count_candidates(accession, organisms):
         try:
             response = await client.head(candidate["url"], timeout=15, follow_redirects=True)
-        except httpx.HTTPError:
-            continue
+        except Exception:
+            continue  # best-effort probe; supplementary path remains authoritative
         if response.status_code == 200:
             issue = count_file_issue(candidate["name"]) or workflow_issue
             found.append({**candidate, "analysis_eligible": issue is None,

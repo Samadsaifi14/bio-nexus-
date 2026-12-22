@@ -3,7 +3,7 @@
 **Version:** 3.1
 **Repos:** Monorepo at `bioai-platform/` — `frontend/` (Next.js 16.3.8 App Router, React 19.2, TypeScript 5.7) · `backend/` (FastAPI, async + thread + durable workers)
 **Last Updated:** 16 December 2026 (verified against the live site and code)
-**Runtime status:** Live on Vercel (bio-nexus-ebon.vercel.app, bionexus-phi.vercel.app) with the FastAPI backend on Hugging Face Spaces; 25-method catalog, GEO/RNA-seq DESeq2 workflows, durable worker, light sea-glass design system (see `design.md`), and a gated ANN+XAI backend endpoint (`POST /api/ann-xai/classify`, no frontend UI yet, not biologically validated).
+**Runtime status:** Live on Vercel (bio-nexus-ebon.vercel.app, bionexus-phi.vercel.app) with the FastAPI backend on Hugging Face Spaces; 25-method catalog, GEO/RNA-seq DESeq2 workflows, durable worker, light sea-glass design system (see `design.md`), a gated ANN+XAI backend endpoint (`POST /api/ann-xai/classify`, not biologically validated), and its first frontend panel inside the RNA-seq workflow (`POST /api/ngs/v2/geo/classify`: log-CPM counts + user-confirmed groups, ≥10 samples/group gate, same-study label prediction only). GEO group suggestions are deterministic from sample characteristics and require explicit user confirmation (`groups_confirmed`) before DESeq2 or classification runs.
 
 ---
 

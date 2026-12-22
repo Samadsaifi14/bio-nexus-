@@ -111,7 +111,7 @@ def test_full_analysis_submission_and_direct_R_fallback(monkeypatch, queue):
         return {'run_id': 'result'}
     monkeypatch.setattr(durable, 'enqueue', enqueue)
     monkeypatch.setattr(geo_search, 'execute_expression_analysis', execute)
-    selection = geo_search.AutomaticSelection(accession='GSE1', source_sha256='counts-hash', source_record_sha256='metadata-hash')
+    selection = geo_search.AutomaticSelection(accession='GSE1', groups_confirmed=True, source_sha256='counts-hash', source_record_sha256='metadata-hash')
     result = asyncio.run(geo_search.run_geo_analysis(selection, 'alice'))
     assert captured['counts'] == 'gene\tGSM3\tGSM1\tGSM4\tGSM2\ngene1\t3\t1\t4\t2\n'
     assert list(csv.DictReader(io.StringIO(captured['metadata']), delimiter='\t'))[0]['condition'] == 'disease'
@@ -123,7 +123,7 @@ def test_full_analysis_submission_and_direct_R_fallback(monkeypatch, queue):
 
 def test_source_metadata_changes_block_submission(monkeypatch):
     fake_sources(monkeypatch)
-    selection = geo_search.AutomaticSelection(accession='GSE1', source_sha256='counts-hash', source_record_sha256='old-metadata')
+    selection = geo_search.AutomaticSelection(accession='GSE1', groups_confirmed=True, source_sha256='counts-hash', source_record_sha256='old-metadata')
     with pytest.raises(HTTPException) as caught:
         asyncio.run(geo_search.run_geo_analysis(selection, 'alice'))
     assert 'sample information changed' in caught.value.detail

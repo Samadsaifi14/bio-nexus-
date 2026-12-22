@@ -19,6 +19,13 @@ from app.rnaseq.geo_counts import GeoCountsError, fetch_ena_read_runs, fetch_mat
 from app.rnaseq.geo_automatic import prepare
 from app.rnaseq.geo_recovery import recovery_bundle
 from app.rnaseq.study_scope import classify_rnaseq_study_scope
+from app.rnaseq.classifier import ClassifierGateError, build_classifier_input, check_class_counts
+from app.science.ann_xai import CITATIONS as ANN_XAI_CITATIONS
+from app.science.ann_xai import ENGINE_NAME as ANN_XAI_ENGINE
+from app.science.ann_xai import ENGINE_VERSION as ANN_XAI_VERSION
+from app.science.ann_xai import METHOD as ANN_XAI_METHOD
+from app.science.ann_xai import AnnXaiGateError, run_ann_xai
+from app.science.result import build_scientific_result, failed_scientific_result
 from app.services.auth import require_user_id
 
 router = APIRouter(prefix="/api/ngs/v2/geo", tags=["geo-discovery"])
@@ -60,6 +67,9 @@ class AutomaticSelection(BaseModel):
     source_sha256: str | None = None
     source_record_sha256: str | None = None
     require_durable: bool = False
+    # Group confirmation gate: analysis/classification must not run on
+    # metadata-suggested groups until the user has seen and confirmed them.
+    groups_confirmed: bool = False
 
 
 async def _prepare_automatic(selection: AutomaticSelection):
@@ -138,6 +148,9 @@ async def prepare_geo_analysis(selection: AutomaticSelection):
 
 @router.post('/run')
 async def run_geo_analysis(selection: AutomaticSelection, user_id: str = Depends(require_user_id)):
+    if not selection.groups_confirmed:
+        raise HTTPException(422, 'Confirm the suggested sample groups before running the analysis. '
+                                 'Groups are suggested from GEO metadata and must be reviewed by you first.')
     try:
         if selection.require_durable:
             queue_status = await run_in_threadpool(durable.readiness)
@@ -175,6 +188,84 @@ async def run_geo_analysis(selection: AutomaticSelection, user_id: str = Depends
         raise _bad_geo(exc) from exc
     except RnaSeqExpressionError as exc:
         raise HTTPException(503 if 'unavailable' in str(exc).lower() else 422, str(exc)) from exc
+
+
+@router.post('/classify')
+async def classify_geo_disease(selection: AutomaticSelection, user_id: str = Depends(require_user_id)):
+    """Disease/condition classifier panel for a prepared GEO count matrix.
+
+    Uses the gated ANN+XAI engine on log-CPM expression with the
+    user-confirmed group labels. Predicts the label for unseen samples from
+    the same study's distribution only; not a clinical diagnosis, and
+    cross-study generalisation is not established. Refusals (unconfirmed
+    groups, <10 samples/class, engine gates) return a FAILED
+    ScientificResult with HTTP 422 so the panel can show them as a
+    first-class state.
+    """
+    parameters = {'accession': selection.accession, 'filename': selection.filename,
+                  'group_key': selection.group_key, 'groups_confirmed': selection.groups_confirmed}
+
+    def refused(reason: str, details: dict | None = None):
+        from fastapi.responses import JSONResponse
+        failed = failed_scientific_result(
+            method=ANN_XAI_METHOD, engine=ANN_XAI_ENGINE, engine_version=ANN_XAI_VERSION,
+            input_payload=parameters, reason=reason, parameters=parameters,
+            validation={'gate_details': details or {},
+                        'biological_or_clinical_validation': 'NOT_EVALUATED'},
+            citations=ANN_XAI_CITATIONS)
+        return JSONResponse(status_code=422, content=failed)
+
+    if not selection.groups_confirmed:
+        return refused('Confirm the suggested sample groups before training the classifier. '
+                       'Groups are suggested from GEO metadata and must be reviewed by you first.')
+    try:
+        prepared, matrix = await _prepare_automatic(selection)
+        if prepared['status'] != 'ready' or matrix is None:
+            return refused('Load the study and choose the indicated comparison before classifying.')
+        if not selection.source_sha256 or not selection.source_record_sha256 \
+                or selection.source_sha256 != prepared['source_sha256'] \
+                or selection.source_record_sha256 != prepared['source_record_sha256']:
+            return refused('The GEO source or sample information changed. Load the study again before classifying.')
+        labels = [row['condition'] for row in prepared['metadata']]
+        sample_ids = [row['sample'] for row in prepared['metadata']]
+        class_counts = check_class_counts(labels)
+        prepared_input = build_classifier_input(matrix['rows'], labels)
+    except ClassifierGateError as exc:
+        return refused(exc.reason, exc.details)
+    except GeoCountsError as exc:
+        raise _bad_geo(exc) from exc
+    try:
+        result = await run_in_threadpool(
+            run_ann_xai, prepared_input['features'], labels,
+            prepared_input['feature_names'], sample_ids=sample_ids)
+    except AnnXaiGateError as exc:
+        return refused(exc.reason, exc.details)
+    pipeline = {
+        'accession': prepared['accession'], 'filename': prepared['filename'],
+        'group_key': prepared['group_key'], 'reference_level': prepared['reference_level'],
+        'test_level': prepared['test_level'], 'class_counts': class_counts,
+        'groups_confirmed_by_user': True,
+        'group_suggestion_basis': 'GEO sample characteristics (deterministic metadata grouping, user-confirmed)',
+        'transform': prepared_input['transform'],
+        'genes_input': prepared_input['genes_input'],
+        'duplicate_gene_rows_summed': prepared_input['duplicate_gene_rows_summed'],
+        'genes_removed_low_count': prepared_input['genes_removed_low_count'],
+        'min_total_count': prepared_input['min_total_count'],
+        'genes_used': prepared_input['genes_used'],
+        'unsupervised_variance_preselection': prepared_input['unsupervised_variance_preselection'],
+        'prediction_scope': ('Predicts the confirmed label for unseen samples from the same '
+                             'study distribution. Not a clinical diagnosis; cross-study '
+                             'generalisation is not established.'),
+    }
+    return build_scientific_result(
+        status='DEGRADED' if result['warnings'] else 'VALID',
+        method=ANN_XAI_METHOD, engine=ANN_XAI_ENGINE, engine_version=ANN_XAI_VERSION,
+        input_payload={**parameters, 'source_sha256': prepared['source_sha256'],
+                       'source_record_sha256': prepared['source_record_sha256']},
+        parameters={**parameters, **result['parameters']},
+        results={**result, 'pipeline': pipeline},
+        evidence_class=result['evidence_class'],
+        validation=result['validation'], citations=ANN_XAI_CITATIONS)
 
 
 def _bad_geo(exc: GeoCountsError) -> HTTPException:

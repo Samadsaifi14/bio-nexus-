@@ -63,11 +63,11 @@ Paste sequence → press Run → read one page that explains everything.    (Bio
 - **ADMET** — RDKit descriptor computation with traffic-light property readout
 
 ### Sequencing & RNA-seq
-- **NGS / RNA-seq** — GEO count-matrix retrieval (with ENA recovery when GEO supplements are unavailable), reviewed sample metadata, R/DESeq2 differential expression with PCA/heatmaps generated from the retained matrices, plus a Nextflow NGS runner and nf-core/rnaseq production planning
+- **NGS / RNA-seq** — GEO deposited raw-count retrieval (supplementary matrices labelled raw counts; clear stop when none is available, ENA raw-read recovery route when GEO supplements are missing), metadata-suggested sample groups that the user must confirm before anything runs, R/DESeq2 differential expression with library-size/PCA/sample-distance QC, volcano/MA plots and expression heatmaps, plus a Nextflow NGS runner and nf-core/rnaseq production planning. A disease/condition classifier panel inside the workflow trains the gated ANN+XAI engine on log-CPM expression with the confirmed labels (≥10 samples/group or it refuses; held-out metrics vs baselines; permutation importance + integrated gradients). It predicts the label for unseen samples from the same study only — not a clinical diagnosis, and cross-study generalisation is not established
 - **Sequencing pipeline** — FASTQ QC → trimming → assembly/consensus → variant calling → annotation
 
 ### Machine learning (backend)
-- **ANN + explainable AI (XAI)** — gated NumPy neural network for user-supplied labelled tabular data at `POST /api/ann-xai/classify`, with leakage-controlled cross-validation, held-out metrics against baselines, permutation importance, and integrated gradients. Backend/API only for now (no frontend UI yet), refuses too-small/invalid data, and is not biologically or clinically validated. See [`docs/ANN_XAI.md`](docs/ANN_XAI.md). ADMET remains RDKit descriptors plus rule/empirical models — it is not an ANN prediction.
+- **ANN + explainable AI (XAI)** — gated NumPy neural network for user-supplied labelled tabular data at `POST /api/ann-xai/classify`, with leakage-controlled cross-validation, held-out metrics against baselines, permutation importance, and integrated gradients. The first frontend panel ships inside the RNA-seq workflow (disease/condition classifier, above); the API remains available for other labelled data. It refuses too-small/invalid data and is not biologically or clinically validated. See [`docs/ANN_XAI.md`](docs/ANN_XAI.md). ADMET remains RDKit descriptors plus rule/empirical models — it is not an ANN prediction.
 
 ### Platform
 - **AI interpretation** — LiteLLM with model fallback chain (Groq → Gemini → Ollama); honest visible banner when an upstream model fails
@@ -186,7 +186,7 @@ The interactive equivalents live in the frontend under `/analyze/*`.
 ## Limitations
 
 - Some sequencing paths remain reference- and executor-dependent; RNA-seq results require raw counts and reviewed sample groups, and the bundled teaching fixture is not a substitute for full-study inference.
-- ANN+XAI trains per-request on user-supplied labelled data only; there is no pretrained model, no frontend UI yet, and no biological/clinical validation.
+- ANN+XAI trains per-request on labelled data only (RNA-seq panel or API); there is no pretrained model and no biological/clinical validation. The RNA-seq classifier predicts same-study labels only.
 - MD simulation uses OpenMM implicit solvent — fast and useful for teaching,
   not a substitute for explicit-solvent production runs.
 - AI interpretation depends on third-party model availability (Groq, Gemini,

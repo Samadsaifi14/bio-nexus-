@@ -7,6 +7,7 @@ import { RnaSeqExpressionWorkspace } from '@/components/results/RnaSeqExpression
 import { longApi } from '@/lib/api';
 import { parseExpressionResult, type RnaSeqExpressionResult } from '@/lib/rnaseqExpressionApi';
 import RnaSeqProductionPanel from './RnaSeqProductionPanel';
+import DiseaseClassifierPanel from './DiseaseClassifierPanel';
 
 type Series = { accession: string; title: string };
 type Prepared = {
@@ -50,6 +51,8 @@ export default function RnaSeqWorkflow() {
   const [error, setError] = useState('');
   const [pollError, setPollError] = useState('');
   const [resume, setResume] = useState('');
+  const [groupsConfirmed, setGroupsConfirmed] = useState(false);
+  const [liveDemo, setLiveDemo] = useState(false);
   const rawReadFallback = prepared?.raw_read_fallback;
 
   useEffect(() => {
@@ -77,26 +80,35 @@ export default function RnaSeqWorkflow() {
     return () => { active = false; window.clearInterval(timer); };
   }, [jobId]);
 
-  async function run(accession: string, filename?: string, groupKey?: string, liveDemo = false) {
+  async function run(accession: string, filename?: string, groupKey?: string, demo = false) {
+    // Prepare only. Suggested groups must be reviewed and confirmed by the
+    // user before any analysis runs — automation must not guess groups.
     setBusy(true); setError(''); setPrepared(null); setAnalysis(null); setJobId(''); setJob(null); setPollError('');
+    setGroupsConfirmed(false); setLiveDemo(demo);
     setSelectedAccession(accession);
     try {
       const response = await longApi.post<Prepared>('/api/ngs/v2/geo/prepare', { accession, filename, group_key: groupKey });
-      const next = response.data;
-      setPrepared(next);
-      if (next.status === 'ready') {
-        setJob({ state: 'SUBMITTING' });
-        const submitted = await longApi.post<{ job_id?: string; result?: unknown }>('/api/ngs/v2/geo/run', {
-          accession, filename: next.filename, group_key: next.group_key, require_durable: liveDemo,
-          source_sha256: next.source_sha256, source_record_sha256: next.source_record_sha256,
-        });
-        if (submitted.data.result) {
-          setAnalysis(parseExpressionResult(submitted.data.result)); setJob({ state: 'SUCCEEDED' });
-          window.setTimeout(() => document.getElementById('expression-results')?.scrollIntoView({ behavior: 'smooth' }), 100);
-        } else if (submitted.data.job_id) {
-          setJobId(submitted.data.job_id); setJob({ state: 'QUEUED' });
-        } else throw new Error('The analysis service did not return a result or job ID.');
-      }
+      setPrepared(response.data);
+    } catch (caught) { setError(errorMessage(caught)); setJob({ state: 'FAILED' }); }
+    finally { setBusy(false); }
+  }
+  async function confirmAndRun() {
+    if (!prepared || prepared.status !== 'ready') return;
+    setGroupsConfirmed(true);
+    setBusy(true); setError('');
+    try {
+      setJob({ state: 'SUBMITTING' });
+      const submitted = await longApi.post<{ job_id?: string; result?: unknown }>('/api/ngs/v2/geo/run', {
+        accession: selectedAccession, filename: prepared.filename, group_key: prepared.group_key,
+        require_durable: liveDemo, groups_confirmed: true,
+        source_sha256: prepared.source_sha256, source_record_sha256: prepared.source_record_sha256,
+      });
+      if (submitted.data.result) {
+        setAnalysis(parseExpressionResult(submitted.data.result)); setJob({ state: 'SUCCEEDED' });
+        window.setTimeout(() => document.getElementById('expression-results')?.scrollIntoView({ behavior: 'smooth' }), 100);
+      } else if (submitted.data.job_id) {
+        setJobId(submitted.data.job_id); setJob({ state: 'QUEUED' });
+      } else throw new Error('The analysis service did not return a result or job ID.');
     } catch (caught) { setError(errorMessage(caught)); setJob({ state: 'FAILED' }); }
     finally { setBusy(false); }
   }
@@ -124,7 +136,7 @@ export default function RnaSeqWorkflow() {
         <input aria-label="GEO accession or search terms" value={query} onChange={event => setQuery(event.target.value)} placeholder="GSE accession or RNA-seq study" className="min-w-0 flex-1 rounded-lg border border-glass-border bg-surface-1 px-3 py-3 text-sm" />
         <button disabled={running || query.trim().length < 2} className="btn-primary inline-flex items-center gap-2 disabled:opacity-40">{running && <CircleNotch className="animate-spin" />} {busy ? 'Preparing study…' : running ? 'Analysis running…' : 'Run analysis'}</button>
       </form>
-      <p className="text-xs leading-5 text-text-secondary">Counts and sample information come from GEO. A clear two-group study runs automatically. If the study contains several matrices or comparisons, choose the one you want below.</p>
+      <p className="text-xs leading-5 text-text-secondary">Counts and sample information come from GEO. Suggested groups are shown for your confirmation before anything runs. If the study contains several matrices or comparisons, choose the one you want below.</p>
       {results.map(item => <div key={item.accession} className="flex flex-wrap items-center justify-between gap-3 border-t border-glass-border pt-3"><span className="text-sm">{item.accession} · {item.title}</span><button disabled={running} onClick={() => run(item.accession)} className="btn-primary disabled:opacity-40">Analyze study</button></div>)}
       {prepared?.status === 'choose_matrix' && <fieldset className="space-y-3"><legend className="text-sm font-semibold">Which count matrix would you like to analyze?</legend>{prepared.files?.map(file => <button key={file.name} disabled={running} onClick={() => run(selectedAccession, file.name)} className="block text-left text-sm text-accent-cyan disabled:opacity-40">{file.name}</button>)}</fieldset>}
       {prepared?.status === 'choose_comparison' && <fieldset className="space-y-3"><legend className="text-sm font-semibold">What would you like to compare?</legend>{prepared.comparisons?.map(choice => <button key={choice.key} disabled={running} onClick={() => run(selectedAccession, prepared.filename, choice.key)} className="block text-left text-sm text-accent-cyan disabled:opacity-40">{choice.key}: {choice.levels.join(' versus ')}</button>)}</fieldset>}
@@ -150,13 +162,24 @@ export default function RnaSeqWorkflow() {
         <p className="text-xs text-text-muted">No count matrix was generated and no DESeq2 result was evaluated. To continue, stage these FASTQ files in the private RNA-seq input store and configure a persistent nf-core/rnaseq executor. BioNexus will not automatically download or submit approximately 40 GB of data.</p>
         <button type="button" className="btn-secondary" onClick={() => { const panel = document.getElementById('rnaseq-advanced') as HTMLDetailsElement | null; if (panel) { panel.open = true; panel.scrollIntoView({ behavior: 'smooth' }); } }}>Open raw-read execution setup</button>
       </section>}
-      {prepared?.status === 'ready' && <div className="space-y-2 text-sm">
+      {prepared?.status === 'ready' && <div className="space-y-3 text-sm">
         <p className="font-semibold">{selectedAccession} · {prepared.title}</p>
         <p>{prepared.genes?.toLocaleString()} genes · {prepared.samples} samples · {prepared.groups?.map(group => `${group.name} (${group.samples})`).join(' versus ')}</p>
         <p className="text-xs text-text-secondary">Reference: {prepared.reference_level}. Positive fold changes indicate higher expression in {prepared.test_level}.{Boolean(prepared.covariates?.length) && ` Adjusting for ${prepared.covariates?.join(', ')}.`}</p>
         <a href={`https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=${selectedAccession}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-accent-cyan">GEO source <ArrowSquareOut /></a>
+        {!groupsConfirmed && <div className="space-y-2 rounded-lg border border-glass-border bg-surface-1 p-4">
+          <p className="font-semibold">Confirm the sample groups before running</p>
+          <p className="text-xs leading-5 text-text-secondary">These groups were suggested from GEO sample metadata ({prepared.group_key}), not chosen by you. Check them against the study design — this is where automation most easily goes wrong. Nothing runs until you confirm.</p>
+          <button type="button" disabled={running} onClick={() => void confirmAndRun()} className="btn-primary disabled:opacity-40">Groups are correct — run differential expression</button>
+        </div>}
+        {groupsConfirmed && <p role="status" className="text-xs text-text-secondary">Groups confirmed by you. Differential expression submitted.</p>}
       </div>}
     </section>
+    {prepared?.status === 'ready' && <DiseaseClassifierPanel
+      selection={{ accession: selectedAccession, filename: prepared.filename, group_key: prepared.group_key, source_sha256: prepared.source_sha256, source_record_sha256: prepared.source_record_sha256 }}
+      groups={prepared.groups}
+      confirmed={groupsConfirmed}
+    />}
     {(busy || prepared?.status === 'ready' || jobId) && <section className="data-card space-y-4 p-5" aria-live="polite">
       <h2 className="font-semibold">Ten-step analysis</h2>
       <p className="text-xs text-text-muted">Stage updates come from the R worker and refresh every two seconds. No simulated percentages.</p>

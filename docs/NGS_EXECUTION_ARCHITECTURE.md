@@ -234,3 +234,21 @@ real scale needs Samad's budget cap first — HF Jobs prepaid $5–10
 (~$0.01–0.03/h class) or Modal credit-only. Until then the honest claim
 is: GEO-to-report end-to-end free; FASTQ-to-report end-to-end proven on
 the capped synthetic demo, gated for production user data.
+
+
+## 12. Unified NGS hub (2026-12-23)
+
+`/analyze/ngs` and `/analyze/ngs-v2` render one hub (`NgsWorkspace`):
+segmented input routes (GEO accession / raw count matrix / FASTQ /
+sample sheet), a four-step stepper, and a per-route stage diagram whose
+provider labels state what actually runs — fastp/Salmon stages are marked
+not-run on deposited-count routes. GEO mode embeds the existing workflow
+(confirmation gate unchanged); counts mode is the expression workspace;
+FASTQ mode holds the synthetic demo, Nextflow runner and production
+planning together (previously scattered under an advanced fold); the
+sample-sheet mode documents the shared metadata model. Results gain
+sticky section tabs (Overview / QC / Differential expression / Heatmap /
+Enrichment / Downloads). Whole-site harmony tokens (spacing, concentric
+card/inner radii, pressed states, one card style, defined
+`btn-secondary`) live in `globals.css`; sea-glass identity unchanged.
+No execution semantics changed: GEO/counts free, FASTQ demo-only gated.

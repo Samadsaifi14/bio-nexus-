@@ -51,7 +51,7 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Could not complete the request. Please retry.';
 }
 
-export default function RnaSeqWorkflow() {
+export default function RnaSeqWorkflow({ embedded = false }: { embedded?: boolean } = {}) {
   const [query, setQuery] = useState(DEMO.accession);
   const [results, setResults] = useState<Series[]>([]);
   const [prepared, setPrepared] = useState<Prepared | null>(null);
@@ -147,17 +147,17 @@ export default function RnaSeqWorkflow() {
     } catch (caught) { setError(errorMessage(caught)); } finally { setBusy(false); }
   }
   const running = busy || Boolean(jobId && !['SUCCEEDED', 'FAILED', 'CANCELLED', 'QC_REVIEW', 'EXPIRED'].includes(job?.state ?? ''));
-  return <div className="scientific-page mx-auto max-w-7xl space-y-6 pb-12">
-    <BackButton />
-    <PageHeader title="RNA-seq analysis" subtitle="Enter a GEO accession. BioNexus checks deposited counts and sample metadata; when a processed matrix is unavailable, it identifies a traceable raw-read recovery route." />
+  return <div className={embedded ? 'space-y-6' : 'scientific-page mx-auto max-w-7xl space-y-6 pb-12'}>
+    {!embedded && <><BackButton />
+    <PageHeader title="RNA-seq analysis" subtitle="Enter a GEO accession. BioNexus checks deposited counts and sample metadata; when a processed matrix is unavailable, it identifies a traceable raw-read recovery route." /></>}
     <section className="data-card p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div><h2 className="text-sm font-semibold">GEO example · {DEMO.accession}</h2><p className="text-xs text-text-secondary">Ten FFPE samples with five sensitive and five resistant cases. The GEO record lists processed counts, but its Series download directory is currently unavailable; BioNexus checks ENA for the original reads instead.</p></div>
-        <button type="button" disabled={running} onClick={() => { setQuery(DEMO.accession); setResults([]); void run(DEMO.accession, undefined, undefined, true); }} className="btn-primary disabled:opacity-40">Inspect live data availability</button>
+        <button type="button" disabled={running} onClick={() => { setQuery(DEMO.accession); setResults([]); void run(DEMO.accession, undefined, undefined, true); }} className="btn-secondary disabled:opacity-40">Inspect live data availability</button>
       </div>
       <form onSubmit={submit} className="flex flex-wrap gap-3">
         <input aria-label="GEO accession or search terms" value={query} onChange={event => setQuery(event.target.value)} placeholder="GSE accession or RNA-seq study" className="min-w-0 flex-1 rounded-lg border border-glass-border bg-surface-1 px-3 py-3 text-sm" />
-        <button disabled={running || query.trim().length < 2} className="btn-primary inline-flex items-center gap-2 disabled:opacity-40">{running && <CircleNotch className="animate-spin" />} {busy ? 'Preparing study…' : running ? 'Analysis running…' : 'Run analysis'}</button>
+        <button disabled={running || query.trim().length < 2} className="btn-primary inline-flex items-center gap-2 disabled:opacity-40">{running && <CircleNotch className="animate-spin" />} {busy ? 'Preparing study…' : running ? 'Analysis running…' : 'Search & prepare'}</button>
       </form>
       <p className="text-xs leading-5 text-text-secondary">Counts and sample information come from GEO. Suggested groups are shown for your confirmation before anything runs. If the study contains several matrices or comparisons, choose the one you want below.</p>
       {results.map(item => <div key={item.accession} className="flex flex-wrap items-center justify-between gap-3 border-t border-glass-border pt-3"><span className="text-sm">{item.accession} · {item.title}</span><button disabled={running} onClick={() => run(item.accession)} className="btn-primary disabled:opacity-40">Analyze study</button></div>)}
@@ -182,8 +182,8 @@ export default function RnaSeqWorkflow() {
             <details className="mt-1"><summary className="cursor-pointer text-text-muted">MD5 checksums</summary>{run.fastq_files.map((file, index) => <p key={file.url} className="break-all font-mono text-[11px]">Mate {index + 1}: {file.md5}</p>)}</details>
           </div>)}</div>
         </details>
-        <p className="text-xs text-text-muted">No count matrix was generated and no DESeq2 result was evaluated for this study. The FASTQ → Salmon → tximport → DESeq2 Nextflow pipeline exists and runs free on a capped synthetic demo (advanced panel below); production user FASTQ of this size stays gated behind a budget-capped compute decision. BioNexus will not automatically download or submit approximately 40 GB of data.</p>
-        <button type="button" className="btn-secondary" onClick={() => { const panel = document.getElementById('rnaseq-advanced') as HTMLDetailsElement | null; if (panel) { panel.open = true; panel.scrollIntoView({ behavior: 'smooth' }); } }}>Open raw-read execution setup</button>
+        <p className="text-xs text-text-muted">No count matrix was generated and no DESeq2 result was evaluated for this study. The FASTQ → Salmon → tximport → DESeq2 Nextflow pipeline exists and runs free on a capped synthetic demo (FASTQ tab above); production user FASTQ of this size stays gated behind a budget-capped compute decision. BioNexus will not automatically download or submit approximately 40 GB of data.</p>
+        <button type="button" className="btn-secondary" onClick={() => window.dispatchEvent(new CustomEvent('bionexus:ngs-mode', { detail: 'fastq' }))}>Open FASTQ execution setup</button>
       </section>}
       {prepared?.status === 'ready' && <div className="space-y-3 text-sm">
         <p className="font-semibold">{selectedAccession} · {prepared.title}</p>
@@ -255,10 +255,10 @@ export default function RnaSeqWorkflow() {
     </section>}
     <div id="expression-results"><RnaSeqExpressionWorkspace externalResult={analysis} /></div>
     {analysis && <ExplanationReportPanel accession={selectedAccession || DEMO.accession} analysis={analysis} />}
-    <details id="rnaseq-advanced" className="data-card p-5"><summary className="cursor-pointer text-sm">Advanced: recover a saved analysis or process raw sequencing reads</summary>
+    <details id="rnaseq-advanced" className="data-card p-5"><summary className="cursor-pointer text-sm">{embedded ? 'Resume a saved analysis' : 'Advanced: recover a saved analysis or process raw sequencing reads'}</summary>
       <form className="mt-4 flex flex-wrap gap-2" onSubmit={event => { event.preventDefault(); setAnalysis(null); setPrepared(null); setJob(null); setJobId(resume.trim()); }}><input aria-label="Saved RNA-seq job ID" value={resume} onChange={event => setResume(event.target.value)} placeholder="Saved job ID" className="scientific-select flex-1" /><button disabled={!resume.trim() || running} className="btn-primary disabled:opacity-40">Resume analysis</button></form>
-      <FastqDemoPanel />
-      <RnaSeqProductionPanel />
+      {!embedded && <><FastqDemoPanel />
+      <RnaSeqProductionPanel /></>}
     </details>
   </div>;
 }

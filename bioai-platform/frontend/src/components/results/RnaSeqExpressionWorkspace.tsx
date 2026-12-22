@@ -172,8 +172,13 @@ export function RnaSeqExpressionWorkspace({ externalResult }: { externalResult?:
       {summary && displayedResult && (
         <>
           <div className="rounded-xl border border-good/20 bg-good/5 p-4 text-[11px] leading-5 text-text-secondary"><ShieldCheck className="mr-2 inline h-4 w-4 text-good" />DESeq2 completed. These values are read from the emitted R artifacts; no result card below is populated from placeholder data.</div>
+          <nav className="ngs-result-tabs" aria-label="Results sections">
+            {[['Overview','ngs-results-overview'],['QC','ngs-results-qc'],['Differential expression','ngs-results-de'],['Heatmap','ngs-results-heatmap'],['Enrichment','ngs-results-enrichment'],['Downloads','ngs-results-downloads']].map(([label,id]) => (
+              <button key={id} type="button" className="ngs-result-tab" onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{label}</button>
+            ))}
+          </nav>
 
-          <div className="rounded-xl border border-glass-border bg-surface-0 p-4">
+          <div id="ngs-results-overview" className="scroll-mt-24 rounded-xl border border-glass-border bg-surface-0 p-4">
             <h3 className="text-sm font-semibold text-text-primary">Ten-step practical workflow</h3>
             <ol className="mt-3 grid list-inside list-decimal gap-2 text-xs text-text-secondary sm:grid-cols-2">
               {['Inspect counts and library sizes', 'Build sample metadata', 'Construct DESeq2 object and design', 'Pre-filter low-count genes', summary.input_kind === 'salmon' ? 'tximport length-aware normalization' : 'Median-of-ratios normalization', 'PCA and sample-distance QC', 'Fit, shrink, filter and export DEGs', 'Volcano plot', 'Expression heatmap'].map(step => <li key={step}>{step}</li>)}
@@ -229,7 +234,7 @@ export function RnaSeqExpressionWorkspace({ externalResult }: { externalResult?:
             )}
           </div>
 
-          <div className="space-y-4">
+          <div id="ngs-results-qc" className="scroll-mt-24 space-y-4">
             <div className="flex items-center gap-2"><ChartScatter className="text-accent-cyan" /><h3 className="text-sm font-semibold text-text-primary">QC before differential testing</h3></div>
             <p className="text-xs leading-5 text-text-muted">R computes these QC matrices before fitting the DESeq2 model. For recovered inputs, inference follows explicit checkpoint approval. Inspect outliers, batch patterns and sample identity before interpreting the gene calls.</p>
             <div className="grid gap-4 xl:grid-cols-2">
@@ -242,8 +247,8 @@ export function RnaSeqExpressionWorkspace({ externalResult }: { externalResult?:
           <RnaSeqInterpretation key={displayedResult.run_id + ':interpretation'} result={displayedResult} />
           <RnaSeqResultTables key={displayedResult.run_id} result={displayedResult} />
 
-          <div className="space-y-4">
-            <div className="flex items-center gap-2"><ChartScatter className="text-accent-cyan" /><h3 className="text-sm font-semibold text-text-primary">Differential expression evidence</h3></div>
+          <div id="ngs-results-de" className="scroll-mt-24 space-y-4">
+            <div className="flex items-center gap-2"><ChartScatter className="text-accent-cyan" /><h3 className="text-sm font-semibold text-text-primary">Differential expression evidence — volcano, MA, log2 fold change</h3></div>
             <div className="grid gap-4 xl:grid-cols-2">
               {artifact(displayedResult, 'volcano_plot_data.tsv') && <RnaSeqInteractivePlot key={`${displayedResult.run_id}:volcano`} artifact={artifact(displayedResult, 'volcano_plot_data.tsv')!} kind="volcano" condition={summary.condition_column} alpha={summary.alpha} lfc={summary.lfc_threshold} />}
               <FigureCard title="DESeq2 MA plot" subtitle="Effect size versus mean abundance from the fitted negative-binomial model. Dashed lines mark the declared fold-change threshold." image={ma} data={resultsTable} onExpand={setExpanded} />
@@ -252,12 +257,12 @@ export function RnaSeqExpressionWorkspace({ externalResult }: { externalResult?:
             </div>
           </div>
 
-          <div className="space-y-4">
+          <div id="ngs-results-heatmap" className="scroll-mt-24 space-y-4">
             <div className="flex items-center gap-2"><GridFour className="text-accent-cyan" /><h3 className="text-sm font-semibold text-text-primary">Expression heatmap</h3></div>
             <FigureCard title={heatmapTitle} subtitle={heatmapSubtitle} image={heatmap} data={heatmapData ?? heatmapSelection} onExpand={setExpanded} />
           </div>
 
-          <div className="space-y-4 rounded-xl border border-glass-border bg-surface-0 p-4">
+          <div id="ngs-results-enrichment" className="scroll-mt-24 space-y-4 rounded-xl border border-glass-border bg-surface-0 p-4">
             <h3 className="text-sm font-semibold text-text-primary">10. Functional enrichment · {enrichment?.database ?? 'GO'}</h3>
             <p className="text-xs leading-5 text-text-secondary">{enrichment?.message ?? 'This saved run has no enrichment. Use the recovery options below to generate it.'}</p>
             <p className="text-[11px] leading-5 text-text-muted">{enrichment?.method ?? 'GO over-representation with BH correction across terms and directions'}. Background: {enrichment?.background ?? 'Uniquely mapped, GO-annotated genes with non-missing DESeq2 adjusted p-values'}. Terms contain 10–500 background genes.</p>
@@ -282,7 +287,7 @@ export function RnaSeqExpressionWorkspace({ externalResult }: { externalResult?:
             if (baseResult) setRecovered({ sourceId: baseResult.run_id, result: next });
           }} />
 
-          <div className="rounded-xl border border-glass-border bg-surface-0 p-4">
+          <div id="ngs-results-downloads" className="scroll-mt-24 rounded-xl border border-glass-border bg-surface-0 p-4">
             <div className="mb-3 flex flex-wrap gap-4 text-xs text-accent-cyan">
               {artifact(displayedResult, 'reproducibility_bundle.zip') && <a href={artifact(displayedResult, 'reproducibility_bundle.zip')!.url} target="_blank" rel="noreferrer"><DownloadSimple className="mr-1 inline" /> Download complete run ZIP</a>}
               {artifact(displayedResult, 'methods.txt') && <a href={artifact(displayedResult, 'methods.txt')!.url} target="_blank" rel="noreferrer"><DownloadSimple className="mr-1 inline" /> Download methods paragraph</a>}

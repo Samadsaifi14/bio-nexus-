@@ -202,6 +202,46 @@ def _series_matrix_url(accession: str) -> str:
     return f"{base}/matrix/{accession}_series_matrix.txt.gz"
 
 
+def ncbi_beta_count_candidates(accession: str, organisms: list[str]) -> list[dict]:
+    """NCBI-generated (BETA) RNA-seq raw-count matrices, when NCBI lists one.
+
+    Verified live 2026-12-22 for human series (e.g. GSE80365, GSE164073):
+    https://ftp.ncbi.nlm.nih.gov/geo/rnaseq_counts/GSE164nnn/
+    GSE164073_raw_counts_GRCh38.p13_NCBI.tsv.gz with GSM columns.
+    Mouse coverage is NOT verified: the GRCm38.p6 pattern is only probed
+    and used if NCBI actually serves it for that series.
+    """
+    digits = accession[3:]
+    bucket = "GSE" + (digits[:-3] + "nnn" if len(digits) > 3 else "nnn")
+    builds = []
+    if "Homo sapiens" in organisms:
+        builds.append("GRCh38.p13")
+    if "Mus musculus" in organisms:
+        builds.append("GRCm38.p6")
+    out = []
+    for build in builds:
+        name = f"{accession}_raw_counts_{build}_NCBI.tsv.gz"
+        out.append({"name": name,
+                    "url": f"https://ftp.ncbi.nlm.nih.gov/geo/rnaseq_counts/{bucket}/{name}",
+                    "source": "ncbi_generated_beta", "build": build})
+    return out
+
+
+async def _probe_ncbi_beta_counts(client: httpx.AsyncClient, accession: str,
+                                  organisms: list[str], workflow_issue: str | None) -> list[dict]:
+    found = []
+    for candidate in ncbi_beta_count_candidates(accession, organisms):
+        try:
+            response = await client.head(candidate["url"], timeout=15, follow_redirects=True)
+        except httpx.HTTPError:
+            continue
+        if response.status_code == 200:
+            issue = count_file_issue(candidate["name"]) or workflow_issue
+            found.append({**candidate, "analysis_eligible": issue is None,
+                          "analysis_issue": issue, "scope": "series"})
+    return found
+
+
 def _series_supplement_url(accession: str, filename: str) -> str:
     """Build the canonical HTTPS GEO Series supplementary-file URL."""
     if not re.fullmatch(r"[A-Za-z0-9_.-]+", filename) or filename in {".", ".."}:
@@ -675,6 +715,11 @@ async def fetch_series(client: httpx.AsyncClient, accession: str) -> dict:
             if workflow_issue:
                 file["analysis_eligible"] = False
                 file["analysis_issue"] = workflow_issue
+    # NCBI-generated beta count matrix: an additional source, offered only
+    # when NCBI actually serves it for this series (HEAD-verified).
+    beta = await _probe_ncbi_beta_counts(client, accession, organisms, workflow_issue)
+    known_names = {file["name"] for file in files}
+    files.extend(item for item in beta if item["name"] not in known_names)
     return {
         "accession": accession,
         "metadata_source": metadata_source,
@@ -974,7 +1019,7 @@ async def fetch_matrix(client: httpx.AsyncClient, series: dict, filename: str) -
     # NCBI's GEO download redirect can return 404 for a listed supplement even
     # while the canonical Series /suppl/ object is available. Try the documented
     # HTTPS FTP object directly before reporting the matrix as unavailable.
-    if selected.get("scope") == "series":
+    if selected.get("scope") == "series" and selected.get("source") != "ncbi_generated_beta":
         direct = _series_supplement_url(series["accession"], filename)
         if direct not in candidates:
             candidates.append(direct)

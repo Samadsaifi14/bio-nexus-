@@ -458,3 +458,141 @@ async def search_geo(q: str = Query(min_length=2, max_length=120)):
         })
     return {"query": query, "results": results}
 
+
+
+# --- Phase 2: grounded LLM explanation, report export, group suggestion ---
+import json as _json
+import logging as _logging
+
+from app.rnaseq.phase2 import (Phase2Error, build_explanation_payload,
+                              explanation_prompt, render_report_html,
+                              render_report_pdf, validate_explanation,
+                              validate_group_suggestion)
+
+_phase2_log = _logging.getLogger(__name__)
+
+
+class ExplainRequest(BaseModel):
+    accession: str = Field(max_length=32)
+    summary: dict
+    top_genes: list[dict] = []
+    enrichment_terms: list[dict] = []
+    classifier: dict | None = None
+    explanation: dict | None = None
+
+
+async def _llm_json(prompt: str) -> dict | None:
+    """One structured-JSON LLM call via existing LiteLLM fallback infra.
+
+    Returns None when no provider is configured/reachable — callers turn
+    that into an honest unavailable state; statistics stand alone.
+    """
+    from app.ai.interpreter import _get_acompletion
+    from app.ai.llm_client import llm_client
+    acompletion = _get_acompletion()
+    if acompletion is None:
+        return None
+    candidates = llm_client.get_all_candidates()
+    if not candidates:
+        return None
+    for candidate in candidates:
+        try:
+            response = await acompletion(
+                model=candidate["model"],
+                messages=[{"role": "user", "content": prompt}],
+                temperature=0.2, max_tokens=2000, timeout=60,
+                api_key=candidate["api_key"])
+            text = (response.choices[0].message.content or "").strip()
+            if text.startswith("```"):
+                text = text.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+            parsed = _json.loads(text)
+            if isinstance(parsed, dict):
+                return {"parsed": parsed, "model": candidate["model"],
+                        "provider": candidate["name"]}
+        except Exception as exc:  # provider failure -> try next, then honest None
+            _phase2_log.warning("Phase2 LLM provider %s failed: %s", candidate["name"], exc)
+    return None
+
+
+@router.post('/explain')
+async def explain_geo_results(request: ExplainRequest, user_id: str = Depends(require_user_id)):
+    payload = build_explanation_payload(
+        accession=request.accession, summary=request.summary,
+        top_genes=request.top_genes, enrichment_terms=request.enrichment_terms,
+        classifier=request.classifier)
+    result = await _llm_json(explanation_prompt(payload))
+    if result is None:
+        return {"status": "unavailable",
+                "message": "AI explanation unavailable: no LLM provider is configured or reachable. "
+                           "The computed statistics above stand alone.",
+                "payload": payload}
+    try:
+        explanation = validate_explanation(result["parsed"], payload)
+    except Phase2Error as exc:
+        return {"status": "refused", "message": str(exc), "payload": payload}
+    return {"status": "ok", "explanation": explanation,
+            "model": result["model"], "provider": result["provider"],
+            "payload": payload}
+
+
+@router.post('/report')
+async def geo_report(request: ExplainRequest, format: str = Query("html"),
+                     user_id: str = Depends(require_user_id)):
+    if format not in {"html", "pdf"}:
+        raise HTTPException(422, "Report format must be html or pdf.")
+    payload = build_explanation_payload(
+        accession=request.accession, summary=request.summary,
+        top_genes=request.top_genes, enrichment_terms=request.enrichment_terms,
+        classifier=request.classifier)
+    explanation = None
+    if request.explanation:
+        try:
+            explanation = validate_explanation(request.explanation, payload)
+        except Phase2Error:
+            explanation = None  # unvalidated AI text never enters a report
+    safe = re.sub(r"[^A-Za-z0-9_-]", "_", request.accession)[:32] or "rnaseq"
+    if format == "html":
+        return Response(render_report_html(payload, explanation), media_type="text/html",
+                        headers={"Content-Disposition": f'attachment; filename="{safe}_rnaseq_report.html"'})
+    return Response(render_report_pdf(payload, explanation), media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{safe}_rnaseq_report.pdf"'})
+
+
+@router.post('/suggest-groups')
+async def suggest_geo_groups(selection: AutomaticSelection,
+                             user_id: str = Depends(require_user_id)):
+    """LLM suggests control vs treatment from sample descriptions.
+
+    Suggestion only: IDs are validated against the prepared study, and the
+    existing user-confirmation gate (groups_confirmed) still applies before
+    /run or /classify. Deterministic metadata grouping remains the fallback.
+    """
+    try:
+        async with httpx.AsyncClient(timeout=45) as client:
+            series = await fetch_series(client, selection.accession)
+    except GeoCountsError as exc:
+        raise _bad_geo(exc) from exc
+    samples = [{"accession": s["accession"], "title": s.get("title"),
+                "characteristics": s.get("characteristics", {})} for s in series["samples"]]
+    prompt = (
+        "Suggest exactly two groups (control vs treatment) for these GEO samples. "
+        "Use ONLY the sample accessions listed; assign every sample exactly once; "
+        "each group needs at least two samples. Reply with JSON only: "
+        "{\"groups\": [{\"name\": \"..\", \"samples\": [\"GSM..\"]}, {\"name\": \"..\", \"samples\": [\"GSM..\"]}], "
+        "\"reference_level\": \"<control group name>\", \"rationale\": \"..\"}\n\n"
+        + _json.dumps({"accession": series["accession"], "title": series["title"],
+                       "design": series.get("design"), "samples": samples}, default=str))
+    result = await _llm_json(prompt)
+    if result is None:
+        return {"status": "unavailable",
+                "message": "LLM group suggestion unavailable; use the deterministic metadata grouping and confirm it.",
+                "fallback": "deterministic_metadata_grouping"}
+    try:
+        suggestion = validate_group_suggestion(
+            result["parsed"], [s["accession"] for s in samples])
+    except Phase2Error as exc:
+        return {"status": "refused", "message": str(exc),
+                "fallback": "deterministic_metadata_grouping"}
+    return {"status": "ok", "suggestion": suggestion,
+            "model": result["model"], "provider": result["provider"],
+            "confirmation_required": True}

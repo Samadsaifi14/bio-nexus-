@@ -8,6 +8,7 @@ import { longApi } from '@/lib/api';
 import { parseExpressionResult, type RnaSeqExpressionResult } from '@/lib/rnaseqExpressionApi';
 import RnaSeqProductionPanel from './RnaSeqProductionPanel';
 import DiseaseClassifierPanel from './DiseaseClassifierPanel';
+import ExplanationReportPanel from './ExplanationReportPanel';
 
 type Series = { accession: string; title: string };
 type Prepared = {
@@ -53,6 +54,7 @@ export default function RnaSeqWorkflow() {
   const [resume, setResume] = useState('');
   const [groupsConfirmed, setGroupsConfirmed] = useState(false);
   const [liveDemo, setLiveDemo] = useState(false);
+  const [llmSuggestion, setLlmSuggestion] = useState('');
   const rawReadFallback = prepared?.raw_read_fallback;
 
   useEffect(() => {
@@ -171,6 +173,17 @@ export default function RnaSeqWorkflow() {
           <p className="font-semibold">Confirm the sample groups before running</p>
           <p className="text-xs leading-5 text-text-secondary">These groups were suggested from GEO sample metadata ({prepared.group_key}), not chosen by you. Check them against the study design — this is where automation most easily goes wrong. Nothing runs until you confirm.</p>
           <button type="button" disabled={running} onClick={() => void confirmAndRun()} className="btn-primary disabled:opacity-40">Groups are correct — run differential expression</button>
+          <button type="button" disabled={running} className="btn-secondary disabled:opacity-40" onClick={async () => {
+            setLlmSuggestion('Asking the AI to suggest groups from sample descriptions…');
+            try {
+              const response = await longApi.post<{ status: string; message?: string; suggestion?: { reference_level: string; test_level: string; rationale?: string; groups: { name: string; samples: string[] }[] } }>('/api/ngs/v2/geo/suggest-groups', { accession: selectedAccession, filename: prepared.filename, group_key: prepared.group_key });
+              const data = response.data;
+              setLlmSuggestion(data.status === 'ok' && data.suggestion
+                ? `AI suggestion (validated sample IDs, still needs your confirmation): ${data.suggestion.groups.map(g => `${g.name} (${g.samples.length})`).join(' versus ')}; reference ${data.suggestion.reference_level}. ${data.suggestion.rationale ?? ''} Compare with the metadata groups above before confirming.`
+                : data.message ?? 'AI group suggestion unavailable; use the metadata groups above.');
+            } catch { setLlmSuggestion('AI group suggestion unavailable; use the metadata groups above.'); }
+          }}>Ask AI to suggest groups</button>
+          {llmSuggestion && <p role="status" className="text-xs leading-5 text-text-secondary">{llmSuggestion}</p>}
         </div>}
         {groupsConfirmed && <p role="status" className="text-xs text-text-secondary">Groups confirmed by you. Differential expression submitted.</p>}
       </div>}
@@ -202,6 +215,7 @@ export default function RnaSeqWorkflow() {
       <button type="button" className="btn-primary" onClick={() => { const options = document.getElementById('rnaseq-enrichment-options') as HTMLDetailsElement | null; if (options) { options.open = true; options.scrollIntoView({ behavior: 'smooth' }); } }}>Open enrichment options</button>
     </section>}
     <div id="expression-results"><RnaSeqExpressionWorkspace externalResult={analysis} /></div>
+    {analysis && <ExplanationReportPanel accession={selectedAccession || DEMO.accession} analysis={analysis} />}
     <details id="rnaseq-advanced" className="data-card p-5"><summary className="cursor-pointer text-sm">Advanced: recover a saved analysis or process raw sequencing reads</summary>
       <form className="mt-4 flex flex-wrap gap-2" onSubmit={event => { event.preventDefault(); setAnalysis(null); setPrepared(null); setJob(null); setJobId(resume.trim()); }}><input aria-label="Saved RNA-seq job ID" value={resume} onChange={event => setResume(event.target.value)} placeholder="Saved job ID" className="scientific-select flex-1" /><button disabled={!resume.trim() || running} className="btn-primary disabled:opacity-40">Resume analysis</button></form>
       <RnaSeqProductionPanel />

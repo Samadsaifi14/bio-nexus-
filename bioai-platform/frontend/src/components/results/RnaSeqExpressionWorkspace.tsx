@@ -38,7 +38,14 @@ function stringList(value: unknown): string[] {
 }
 
 function artifact(result: RnaSeqExpressionResult | null, name: string) {
-  return result?.artifacts.find(item => item.name === name) ?? null;
+  const exact = result?.artifacts.find(item => item.name === name);
+  if (exact) return exact;
+  // Oversized figure SVGs may be omitted for storage limits while the
+  // PNG rendition is retained; show that instead of a missing figure.
+  if (name.endsWith('.svg')) {
+    return result?.artifacts.find(item => item.name === name.replace(/\.svg$/, '.png')) ?? null;
+  }
+  return null;
 }
 
 async function downloadRemote(item: RnaSeqArtifact) {
@@ -85,7 +92,7 @@ function FigureCard({
         </div>
         <div className="flex gap-2">
           {data && <button type="button" onClick={() => downloadRemote(data)} className="inline-flex items-center gap-1.5 rounded-lg border border-glass-border bg-surface-1 px-2.5 py-1.5 text-[10px] text-text-secondary"><Table /> Data TSV</button>}
-          {image && <button type="button" onClick={() => downloadRemote(image)} className="inline-flex items-center gap-1.5 rounded-lg border border-glass-border bg-surface-1 px-2.5 py-1.5 text-[10px] text-text-secondary"><DownloadSimple /> SVG</button>}
+          {image && <button type="button" onClick={() => downloadRemote(image)} className="inline-flex items-center gap-1.5 rounded-lg border border-glass-border bg-surface-1 px-2.5 py-1.5 text-[10px] text-text-secondary"><DownloadSimple /> {image.name.endsWith('.png') ? 'PNG' : 'SVG'}</button>}
           {image && <button type="button" onClick={() => onExpand(image)} className="inline-flex items-center gap-1.5 rounded-lg border border-glass-border bg-surface-1 px-2.5 py-1.5 text-[10px] text-text-secondary"><ArrowsOut /> Enlarge</button>}
         </div>
       </div>

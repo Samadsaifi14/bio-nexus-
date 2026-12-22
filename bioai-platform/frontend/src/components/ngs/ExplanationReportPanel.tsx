@@ -56,6 +56,9 @@ export default function ExplanationReportPanel({ accession, analysis }: {
       .slice(0, 25)
       .map(row => ({
         gene: row.gene,
+        gene_symbol: row.gene_symbol || undefined,
+        entrez_id: row.entrez_id || undefined,
+        symbol_status: row.symbol_status || undefined,
         log2_fold_change: Number(row.log2FoldChange ?? row.log2_fold_change),
         padj: Number(row.padj),
         direction: row.direction,

@@ -370,6 +370,42 @@ if (!is.null(shrunk)) {
 sig <- !is.na(res_df$padj) & res_df$padj < alpha & abs(res_df$log2FoldChange) > lfc_threshold
 res_df$significant <- sig
 res_df$direction <- ifelse(sig & res_df$log2FoldChange > 0, "UP", ifelse(sig & res_df$log2FoldChange < 0, "DOWN", "NS"))
+
+# Gene-symbol annotation: NCBI count matrices key rows by Entrez ID, which
+# is unreadable for users. Map to official symbols from the local
+# org.*.eg.db annotation when the organism is declared; keep the Entrez
+# ID alongside, and label unmapped IDs instead of inventing symbols.
+annotate_symbols <- function(ids, organism) {
+  entrez <- ifelse(grepl("^[0-9]+$", ids), ids, NA_character_)
+  symbol <- rep(NA_character_, length(ids))
+  status <- ifelse(is.na(entrez), "not_entrez_id", "unmapped")
+  pkg <- if (identical(organism, "human")) "org.Hs.eg.db" else if (identical(organism, "mouse")) "org.Mm.eg.db" else ""
+  if (nzchar(pkg) && any(!is.na(entrez)) &&
+      all(vapply(c("AnnotationDbi", pkg), requireNamespace, logical(1), quietly = TRUE))) {
+    db <- get(pkg, envir = asNamespace(pkg))
+    valid <- intersect(unique(entrez[!is.na(entrez)]), AnnotationDbi::keys(db, keytype = "ENTREZID"))
+    if (length(valid)) {
+      m <- AnnotationDbi::select(db, keys = valid, keytype = "ENTREZID", columns = "SYMBOL")
+      groups <- lapply(split(m$SYMBOL, m$ENTREZID), function(x) unique(x[!is.na(x) & nzchar(x)]))
+      for (i in which(!is.na(entrez))) {
+        values <- groups[[entrez[i]]]
+        if (length(values) == 1L) { symbol[i] <- values; status[i] <- paste0("mapped_", pkg) }
+        else if (length(values) > 1L) status[i] <- "ambiguous"
+      }
+    }
+  } else if (any(!is.na(entrez))) {
+    status[!is.na(entrez)] <- "unmapped_organism_not_declared"
+  }
+  data.frame(entrez_id = entrez, gene_symbol = symbol, symbol_status = status,
+             stringsAsFactors = FALSE)
+}
+symbol_annotation <- annotate_symbols(as.character(res_df$gene),
+                                      if (length(args) >= 12L) args[[12]] else "auto")
+res_df$entrez_id <- symbol_annotation$entrez_id
+res_df$gene_symbol <- symbol_annotation$gene_symbol
+res_df$symbol_status <- symbol_annotation$symbol_status
+res_df <- res_df[, c("gene", "gene_symbol", "entrez_id", "symbol_status",
+                     setdiff(names(res_df), c("gene", "gene_symbol", "entrez_id", "symbol_status"))), drop = FALSE]
 deg_df <- res_df[sig, , drop = FALSE]
 write.table(res_df, file.path(outdir, "deseq2_all_results.tsv"), sep = "\t", quote = FALSE, row.names = FALSE, na = "")
 write.table(deg_df, file.path(outdir, "deseq2_significant.tsv"), sep = "\t", quote = FALSE, row.names = FALSE, na = "")
@@ -446,8 +482,12 @@ if (length(selected_genes) >= 2) {
   heatmap_gene_count <- nrow(hm_z)
   write.table(data.frame(gene = rownames(hm_z), hm_z, check.names = FALSE), file.path(outdir, "heatmap_matrix_zscore.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
   result_index <- match(selected_genes, res_df$gene)
+  selection_annotation <- symbol_annotation[match(selected_genes, res_df$gene), , drop = FALSE]
   selection_df <- data.frame(
     gene = selected_genes,
+    gene_symbol = selection_annotation$gene_symbol,
+    entrez_id = selection_annotation$entrez_id,
+    symbol_status = selection_annotation$symbol_status,
     selection_basis = rep(heatmap_basis, length(selected_genes)),
     rank = seq_along(selected_genes),
     vst_variance = as.numeric(gene_variance[selected_genes]),

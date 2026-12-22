@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+import gzip
 import hashlib
 import csv
 import io
@@ -34,7 +35,86 @@ ARTIFACT_CONTENT_TYPES = {
     ".svg": "image/svg+xml",
     ".pdf": "application/pdf",
     ".png": "image/png",
+    ".gz": "application/gzip",
+    ".zip": "application/zip",
 }
+# Per-object storage cap. The private bucket rejected ~15-22 MB objects
+# (413 Payload too large) after a 126-sample DESeq2 run had fully computed,
+# losing the whole result. Keep every stored object below this bound:
+# compressible tables are gzipped, oversized figure SVGs are omitted with
+# their PNG/PDF renditions retained, and every degradation is labelled in
+# the manifest instead of failing the run.
+DEFAULT_MAX_ARTIFACT_BYTES = 8 * 1024 * 1024
+_COMPRESSIBLE_SUFFIXES = {".tsv", ".json", ".txt", ".log", ".csv"}
+_FIGURE_SUFFIXES = {".svg", ".pdf"}
+
+
+def max_artifact_bytes() -> int:
+    try:
+        value = int(os.environ.get("BIONEXUS_ARTIFACT_MAX_BYTES", ""))
+    except ValueError:
+        return DEFAULT_MAX_ARTIFACT_BYTES
+    return value if value >= 1024 * 1024 else DEFAULT_MAX_ARTIFACT_BYTES
+
+
+def _is_too_large_error(exc: Exception) -> bool:
+    text = str(exc).lower()
+    return "413" in text or "payload too large" in text or "maximum allowed size" in text or "entity too large" in text
+
+
+def store_artifacts(outdir: Path, prefix: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Upload result artifacts under a per-object size cap.
+
+    A single oversized artifact must never lose a completed analysis:
+    compressible tables are stored gzipped, oversized figure renditions
+    are omitted while sibling PNG/PDF renditions remain, and anything
+    else oversized (e.g. the reproducibility bundle, fitted-model RDS)
+    is omitted. Every omission/compression is recorded for the manifest.
+    Upload failures other than size still abort, so real storage outages
+    are not silently presented as success.
+    """
+    cap = max_artifact_bytes()
+    artifacts: list[dict[str, Any]] = []
+    omitted: list[dict[str, Any]] = []
+    compressed: list[dict[str, Any]] = []
+    for file_path in sorted(outdir.iterdir()):
+        if not file_path.is_file() or file_path.name == "manifest.json":
+            continue
+        data = file_path.read_bytes()
+        name = file_path.name
+        if len(data) > cap and file_path.suffix.lower() in _COMPRESSIBLE_SUFFIXES:
+            packed = gzip.compress(data, compresslevel=6)
+            if len(packed) <= cap:
+                entry = _artifact_entry(name + ".gz", packed)
+                entry.update({"original_name": name, "original_bytes": len(data),
+                              "stored_compressed": "gzip"})
+                _upload_bytes(f"{prefix}/{name}.gz", packed, "application/gzip")
+                artifacts.append(entry)
+                compressed.append({"name": name, "stored_as": name + ".gz",
+                                   "original_bytes": len(data), "stored_bytes": len(packed)})
+                continue
+        if len(data) > cap:
+            reason = (f"{len(data)} bytes exceeds the {cap}-byte per-object storage limit; "
+                      + ("PNG/PDF renditions of this figure are retained."
+                         if file_path.suffix.lower() in _FIGURE_SUFFIXES
+                         else "individual result artifacts are retained."))
+            omitted.append({"name": name, "bytes": len(data), "reason": reason})
+            continue
+        try:
+            _upload_bytes(f"{prefix}/{name}", data,
+                          ARTIFACT_CONTENT_TYPES.get(file_path.suffix.lower(), "application/octet-stream"))
+        except Exception as exc:
+            if not _is_too_large_error(exc):
+                raise
+            omitted.append({"name": name, "bytes": len(data),
+                            "reason": f"Storage rejected this object as too large ({exc}); "
+                                      "the remaining result artifacts are retained."})
+            continue
+        artifacts.append(_artifact_entry(name, data))
+    storage = {"max_artifact_bytes": cap, "omitted_artifacts": omitted,
+               "compressed_artifacts": compressed,
+               "degraded": bool(omitted or compressed)}
+    return artifacts, storage
 
 
 class RnaSeqExpressionError(RuntimeError):
@@ -356,16 +436,9 @@ def execute_expression_analysis(
 
         _ensure_bucket()
         prefix = f"{_safe_user_key(user_id)}/{run_id}"
-        artifacts: list[dict[str, Any]] = []
-        for file_path in sorted(outdir.iterdir()):
-            if not file_path.is_file() or file_path.name == "manifest.json":
-                continue
-            data = file_path.read_bytes()
-            storage_path = f"{prefix}/{file_path.name}"
-            _upload_bytes(storage_path, data, ARTIFACT_CONTENT_TYPES.get(file_path.suffix.lower(), "application/octet-stream"))
-            artifacts.append(_artifact_entry(file_path.name, data))
-
+        artifacts, storage = store_artifacts(outdir, prefix)
         manifest["artifacts"] = artifacts
+        manifest["artifact_storage"] = storage
         manifest_bytes = json.dumps(manifest, indent=2).encode("utf-8")
         manifest_path = f"{prefix}/manifest.json"
         _upload_bytes(manifest_path, manifest_bytes, "application/json")

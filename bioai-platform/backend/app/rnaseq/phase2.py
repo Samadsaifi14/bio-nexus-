@@ -74,7 +74,11 @@ def build_explanation_payload(*, accession: str, summary: dict, top_genes: list[
         gene = str(row.get("gene") or "").strip()
         if not gene:
             continue
-        genes.append({"gene": gene, "log2_fold_change": _num(row.get("log2_fold_change")),
+        symbol = str(row.get("gene_symbol") or "").strip() or None
+        genes.append({"gene": symbol or gene, "entrez_id": gene if symbol else row.get("entrez_id"),
+                      "gene_symbol": symbol,
+                      "symbol_status": row.get("symbol_status") or ("mapped" if symbol else "unmapped"),
+                      "log2_fold_change": _num(row.get("log2_fold_change")),
                       "padj": _num(row.get("padj")), "direction": row.get("direction")})
     terms = []
     for row in (enrichment_terms or [])[:MAX_TERMS]:
@@ -271,7 +275,7 @@ AI text, when present, only interprets the computed values below.</p>
 <h2>QC</h2><pre>{html.escape(json.dumps(qc, indent=2, default=str))}</pre>
 <h2>Differential expression</h2>
 <p>{de['significant']} significant genes at alpha {de['alpha']} ({de['up']} up, {de['down']} down).</p>
-{_rows_html(de['top_genes'], ['gene', 'log2_fold_change', 'padj', 'direction'])}
+{_rows_html(de['top_genes'], ['gene', 'entrez_id', 'log2_fold_change', 'padj', 'direction'])}
 <h2>Enrichment</h2><p>Status {html.escape(str(enr.get('status')))} · {html.escape(str(enr.get('database')))} · {html.escape(str(enr.get('method')))}</p>
 {_rows_html(enr['terms'], ['term', 'padj', 'direction'])}
 {clf}
@@ -310,8 +314,8 @@ def render_report_pdf(payload: dict, explanation: dict | None = None) -> bytes:
           Paragraph(f"{de['significant']} significant genes ({de['up']} up, {de['down']} down) "
                     f"at alpha {de['alpha']}.", body)]
     if de["top_genes"]:
-        data = [["Gene", "log2FC", "padj", "Direction"]] + [
-            [g["gene"], g["log2_fold_change"], g["padj"], g["direction"]] for g in de["top_genes"]]
+        data = [["Gene", "Entrez ID", "log2FC", "padj", "Direction"]] + [
+            [g["gene"], g.get("entrez_id"), g["log2_fold_change"], g["padj"], g["direction"]] for g in de["top_genes"]]
         table = Table([[str(c) if c is not None else "" for c in row] for row in data], repeatRows=1)
         table.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#D6E1D9")),
                                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#EAF2ED")),

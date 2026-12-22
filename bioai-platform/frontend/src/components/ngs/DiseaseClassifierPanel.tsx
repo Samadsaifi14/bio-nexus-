@@ -35,7 +35,7 @@ type ClassifierResult = {
     };
     explanations?: {
       global_permutation_importance?: {
-        features?: { feature: string; importance_mean: number; importance_sd: number }[];
+        features?: { feature: string; gene_symbol?: string | null; display_label?: string; importance_mean: number; importance_sd: number }[];
       };
     };
     pipeline?: {
@@ -166,7 +166,7 @@ export default function DiseaseClassifierPanel({
               <ul className="mt-1 space-y-1">
                 {topGenes.map(gene => (
                   <li key={gene.feature} className="flex justify-between gap-3">
-                    <span className="font-mono">{gene.feature}</span>
+                    <span className="font-mono">{gene.display_label ?? gene.feature}</span>
                     <span>{gene.importance_mean.toFixed(3)} ± {gene.importance_sd.toFixed(3)}</span>
                   </li>
                 ))}

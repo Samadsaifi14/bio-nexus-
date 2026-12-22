@@ -240,6 +240,16 @@ async def classify_geo_disease(selection: AutomaticSelection, user_id: str = Dep
             prepared_input['feature_names'], sample_ids=sample_ids)
     except AnnXaiGateError as exc:
         return refused(exc.reason, exc.details)
+    # Annotate Entrez feature IDs with NCBI gene symbols for display;
+    # unmapped IDs stay labelled as IDs, never invented symbols.
+    from app.rnaseq.gene_symbols import annotate_feature_rows
+    explanations = result.get('explanations') or {}
+    global_rows = (explanations.get('global_permutation_importance') or {}).get('features')
+    if isinstance(global_rows, list) and global_rows:
+        explanations['global_permutation_importance']['features'] = annotate_feature_rows(global_rows)
+    for sample in (explanations.get('local_integrated_gradients') or {}).get('samples') or []:
+        attributions = sample.get('attributions') or []
+        sample['attributions'] = annotate_feature_rows(attributions[:25]) + attributions[25:]
     pipeline = {
         'accession': prepared['accession'], 'filename': prepared['filename'],
         'group_key': prepared['group_key'], 'reference_level': prepared['reference_level'],

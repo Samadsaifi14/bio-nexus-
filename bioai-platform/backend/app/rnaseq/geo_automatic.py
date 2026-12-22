@@ -7,6 +7,114 @@ UNIT_KEYS = ('experimental unit', 'biological unit', 'subject id', 'subject_id',
 TECHNICAL = re.compile(r'(^|[ _-])(batch|run|lane|plate|operator|site|processing[ _-]?day|extraction[ _-]?batch|kit[ _-]?lot|flow[ _-]?cell)([ _-]|$)', re.I)
 RAW = re.compile(r'\b(?:raw|unnormalized|un-normalized)\s+(?:gene\s+|read\s+|integer\s+)?counts?\b|\bfeaturecounts\b|\bhtseq[ -]count\b', re.I)
 
+def _covariate_name(key, taken):
+    """Safe R/metadata column name for a GEO characteristic key."""
+    name = re.sub(r'[^A-Za-z0-9_]+', '_', key.strip().lower()).strip('_') or 'factor'
+    if not name[0].isalpha():
+        name = 'factor_' + name
+    base, suffix = name, 2
+    while name in taken:
+        name = f'{base}_{suffix}'; suffix += 1
+    taken.add(name)
+    return name
+
+
+def _design_rank(columns):
+    """Rank of the dummy design matrix for categorical columns.
+
+    columns: list of per-sample value lists (first = condition). Treatment
+    contrasts (drop first level) plus intercept, matching R model.matrix.
+    Pure-python Gaussian elimination; sample counts here are <= a few hundred.
+    """
+    rows = [[1.0] for _ in columns[0]]
+    for values in columns:
+        for level in sorted(set(values), key=str.casefold)[1:]:
+            for row, value in zip(rows, values):
+                row.append(1.0 if value == level else 0.0)
+    rank = 0
+    matrix = [row[:] for row in rows]
+    width = len(matrix[0]) if matrix else 0
+    for col in range(width):
+        pivot = max(range(rank, len(matrix)), key=lambda r: abs(matrix[r][col]), default=None)
+        if pivot is None or abs(matrix[pivot][col]) < 1e-9:
+            continue
+        matrix[rank], matrix[pivot] = matrix[pivot], matrix[rank]
+        divisor = matrix[rank][col]
+        matrix[rank] = [v / divisor for v in matrix[rank]]
+        for r in range(len(matrix)):
+            if r != rank and abs(matrix[r][col]) > 1e-9:
+                factor = matrix[r][col]
+                matrix[r] = [v - factor * p for v, p in zip(matrix[r], matrix[rank])]
+        rank += 1
+        if rank == len(matrix):
+            break
+    return rank, width
+
+
+def _factor_table(characteristics, condition_values, chosen_key, modelled):
+    """Every varying GEO characteristic, with its modelling disposition.
+
+    Orthogonal biological factors are auto-added as covariates; confounded,
+    collinear, incomplete or unidentifiable factors are reported as
+    unmodelled with the reason instead of being silently ignored.
+    Returns (factors, added) where added is [(key, column_name, values)].
+    """
+    n = len(condition_values)
+    keys = sorted({k for row in characteristics for k in row}, key=str.casefold)
+    factors, added = [], []
+    taken = {'sample', 'condition', 'experimental_unit'}
+    modelled_columns = [condition_values] + [values for _k, _n, values in modelled]
+    for key in keys:
+        if key == chosen_key:
+            continue
+        values = [row.get(key, '').strip() for row in characteristics]
+        levels = sorted(set(v for v in values if v), key=str.casefold)
+        if len(levels) <= 1:
+            continue  # constant in this matrix: cannot confound the contrast
+        entry = {'key': key, 'levels': levels,
+                 'counts': {level: values.count(level) for level in levels},
+                 'modelled': False, 'covariate': None, 'reason': None}
+        factors.append(entry)
+        if TECHNICAL.search(key):
+            entry['reason'] = 'technical variable; modelled separately as a batch covariate when complete'
+            continue
+        if key in UNIT_KEYS:
+            entry['reason'] = 'experimental-unit identifier, not a biological factor'
+            continue
+        if not all(values):
+            entry['reason'] = 'missing for some samples; not auto-modelled'
+            continue
+        if len(levels) == n:
+            entry['reason'] = 'unique per sample (identifier-like); not a replicated factor'
+            continue
+        if min(values.count(v) for v in levels) < 2:
+            entry['reason'] = 'a level has fewer than 2 samples; not auto-modelled'
+            continue
+        # A factor whose every level sits inside one condition cannot be
+        # separated from the comparison (nested/confounded).
+        nested = all(len({c for c, v in zip(condition_values, values) if v == level}) == 1
+                     for level in levels)
+        if nested:
+            entry['reason'] = ('confounded with the chosen comparison (each level occurs in only '
+                               'one group); its effect cannot be separated from the group effect')
+            continue
+        if len(added) >= 3:
+            entry['reason'] = 'not auto-modelled: free-tier design cap of 3 added covariates reached'
+            continue
+        rank, width = _design_rank(modelled_columns + [values])
+        if rank < width:
+            entry['reason'] = 'collinear with the comparison or an already-modelled factor; not added'
+            continue
+        if n - rank < 2:
+            entry['reason'] = 'adding it would leave fewer than 2 residual degrees of freedom; not added'
+            continue
+        name = _covariate_name(key, taken)
+        entry.update(modelled=True, covariate=name,
+                     reason='orthogonal biological factor; included as a covariate')
+        added.append((key, name, values))
+        modelled_columns.append(values)
+    return factors, added
+
 
 def prepare(series, matrix, filename, source_url, group_key=None):
     samples = {s['accession']: s for s in series['samples']}
@@ -86,10 +194,11 @@ def prepare(series, matrix, filename, source_url, group_key=None):
         raise GeoCountsError('This study describes paired or repeated samples but does not identify their biological units. Use advanced analysis to supply the subject information.')
     if any(sum(unit == u and group == g for unit, group in zip(units, choice['values'])) > 1 for u, g in zip(units, choice['values'])):
         raise GeoCountsError('This comparison contains repeated measurements within a group. Advanced analysis needs an appropriate repeated-measurement design.')
-    covariates = []
     rows = [{'sample': gsm, 'condition': group, 'experimental_unit': unit} for gsm, group, unit in zip(identities, choice['values'], units)]
+    structural = []  # (key, column, values): unit/batch terms already required
+    skipped_technical = []
     if len(set(units)) < len(units):
-        covariates.append('experimental_unit')
+        structural.append(('experimental unit', 'experimental_unit', list(units)))
     for index, key in enumerate(sorted({k for row in characteristics for k in row if TECHNICAL.search(k)})):
         values = [row.get(key, '').strip() for row in characteristics]
         if len(set(values)) <= 1:
@@ -97,17 +206,52 @@ def prepare(series, matrix, filename, source_url, group_key=None):
         if not all(values):
             raise GeoCountsError(f'GEO is missing {key} for some samples. Use advanced analysis to review the missing batch information.')
         name = f'batch_{index + 1}'
-        covariates.append(name)
+        labelled = ['level:' + value for value in values]
+        rank, width = _design_rank([choice['values']] + [v for _k, _n, v in structural] + [labelled])
+        if rank < width or len(values) - rank < 1:
+            # Confounded batch cannot be separated from the comparison;
+            # adding it would fail the R rank check, so warn instead.
+            skipped_technical.append(key)
+            continue
+        structural.append((key, name, labelled))
         for row, value in zip(rows, values):
             row[name] = 'level:' + value
+    # Multi-factor design: orthogonal biological factors recorded by GEO
+    # (e.g. developmental stage in GSE60450, cell line in GSE130437) are
+    # modelled as covariates instead of being silently ignored; anything
+    # confounded/collinear/incomplete is reported, not hidden.
+    factors, added = _factor_table(characteristics, choice['values'], choice['key'], structural)
+    for _key, name, values in added:
+        for row, value in zip(rows, values):
+            row[name] = value
+    covariates = [name for _k, name, _v in added] + [name for _k, name, _v in structural]
+    condition_name = _covariate_name(choice['key'], set()) if choice['key'] != 'sample title' else 'condition'
+    design_formula = '~' + ' + '.join([*covariates, condition_name])
+    design_warnings = [
+        f"GEO factor '{f['key']}' ({', '.join(f['levels'])}) is not in the model: {f['reason']}."
+        for f in factors if not f['modelled'] and 'technical variable' not in (f['reason'] or '')
+        and 'experimental-unit' not in (f['reason'] or '')]
+    design_warnings += [
+        f"Technical variable '{key}' is confounded with the comparison and cannot be "
+        'separated from the group effect; it is not in the model.' for key in skipped_technical]
+    for factor in factors:
+        if factor['key'] in skipped_technical:
+            factor['reason'] = 'technical variable confounded with the comparison; not modelled'
+    sample_table = [{'sample': gsm, 'title': sample.get('title'), 'condition': group,
+                     'characteristics': {k: v for k, v in sample.get('characteristics', {}).items()}}
+                    for gsm, sample, group in zip(identities, selected, choice['values'])]
     return {'status': 'ready', 'accession': series['accession'], 'filename': filename, 'source_sha256': matrix['sha256'],
             'source_record_sha256': series['source_record_sha256'], 'genes': matrix['genes'], 'samples': len(rows),
             'reference_level': reference, 'test_level': test, 'group_key': choice['key'],
             'groups': [{'name': v, 'samples': choice['values'].count(v)} for v in (reference, test)],
             'covariates': covariates, 'metadata': rows,
+            'design_formula': design_formula, 'factors': factors,
+            'design_warnings': design_warnings, 'sample_table': sample_table,
             'organism': 'human' if set(series.get('organisms', [])) == {'Homo sapiens'} else 'mouse' if set(series.get('organisms', [])) == {'Mus musculus'} else 'auto',
             'source': {'classification': 'deposited_raw_counts', 'classification_basis': 'GEO_source_statement',
                        'evidence': evidence, 'processing_methods': methods, 'source_url': source_url,
                        'annotation_status': 'see_source_methods', 'independently_verified': False,
                        'experimental_unit_basis': unit_key or 'distinct deposited GEO samples; biological independence not independently verified',
-                       'original_columns': matrix['columns'], 'mapped_samples': identities}}
+                       'original_columns': matrix['columns'], 'mapped_samples': identities,
+                       'design_formula': design_formula, 'factors': factors,
+                       'design_warnings': design_warnings}}

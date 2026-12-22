@@ -143,7 +143,9 @@ def test_lost_lease_cannot_publish_success(job,sb,monkeypatch):
 
 def test_cancel_checks_state_and_owner(job,sb):
     with pytest.raises(FileNotFoundError):remote.cancel(job['id'],'bob')
-    with pytest.raises(RnaSeqExpressionError):remote.cancel(job['id'],'alice')
+    # Running jobs now cancel via flag + R process-group kill (CANCELLING).
+    assert remote.cancel(job['id'],'alice')['state']=='CANCELLING'
+    assert sb.tables[remote.TABLE][0]['payload']['cancel_requested'] is True
     sb.tables[remote.TABLE][0]['state']='QUEUED'
     assert remote.cancel(job['id'],'alice')['state']=='CANCELLED'
     assert remote.cancel(job['id'],'alice')['state']=='CANCELLED'

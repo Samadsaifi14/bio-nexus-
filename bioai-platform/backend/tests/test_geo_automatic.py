@@ -65,8 +65,11 @@ def test_paired_and_batch_metadata_are_modelled_as_categories():
     for i, sample in enumerate(s['samples']):
         sample['characteristics'].update({'subject id': str(i % 2), 'batch': str(i % 2)})
     r = prepare(s, m, 'counts.tsv', 'source')
-    assert r['covariates'] == ['experimental_unit', 'batch_1']
-    assert all(row['batch_1'].startswith('level:') for row in r['metadata'])
+    # subject and batch are identical partitions here, so batch is collinear
+    # with the experimental unit: modelled once, warned about, not duplicated
+    # (adding both would fail the R design-rank check).
+    assert r['covariates'] == ['experimental_unit']
+    assert any('batch' in warning for warning in r['design_warnings'])
 
 
 def test_repeated_samples_and_missing_batch_are_not_silently_ignored():

@@ -66,6 +66,9 @@ export type RnaSeqExpressionResult = {
   provenance: Record<string, unknown>;
   artifacts: RnaSeqArtifact[];
   manifest_url: string;
+  created_at?: string;
+  expires_at?: string;
+  design_formula?: string;
 };
 
 export type RnaSeqExpressionUpload = {

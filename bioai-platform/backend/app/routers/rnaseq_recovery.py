@@ -67,13 +67,23 @@ async def inspect_geo(payload: GeoRecoverySelection, user: str = Depends(require
 
 
 def failure(exc):
-    return HTTPException(503 if "unavailable" in str(exc).lower() else 422, str(exc))
+    from app.rnaseq.lifecycle import QuotaError
+    return HTTPException(429 if isinstance(exc, QuotaError)
+                         else 503 if "unavailable" in str(exc).lower() else 422, str(exc))
 
 
 @router.get("/capabilities")
 def capabilities():
+    from app.rnaseq import lifecycle
     return {"counts": durable.readiness(), "salmon": durable.readiness(True),
-            "archive_limit_bytes": MAX_BYTES, "inference_gate": "QC_REVIEW"}
+            "archive_limit_bytes": MAX_BYTES, "inference_gate": "QC_REVIEW",
+            "lifecycle": {"result_ttl_hours": lifecycle.result_ttl_seconds() // 3600,
+                          "queued_input_ttl_hours": lifecycle.queued_input_ttl_seconds() // 3600,
+                          "max_concurrent_per_owner": lifecycle.max_concurrent_per_owner(),
+                          "max_jobs_per_owner_per_day": lifecycle.max_jobs_per_owner_per_day(),
+                          "max_queue_depth": lifecycle.max_queue_depth(),
+                          "max_samples": lifecycle.max_samples(),
+                          "storage": "temporary; expired packages and queued inputs are deleted"}}
 
 
 @router.post("/inspect")

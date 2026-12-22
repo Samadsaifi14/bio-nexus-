@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import Response
@@ -138,7 +138,16 @@ async def _prepare_automatic(selection: AutomaticSelection):
 
 
 @router.post('/prepare')
-async def prepare_geo_analysis(selection: AutomaticSelection):
+async def prepare_geo_analysis(selection: AutomaticSelection, request: Request):
+    # Public route that re-downloads a GEO matrix per call: rate-limit per
+    # client so the free backend cannot be used as a download amplifier.
+    from app.rnaseq.lifecycle import QuotaError, prepare_limiter, prepare_rate_limit
+    limit, window = prepare_rate_limit()
+    client = request.client.host if request.client else 'unknown'
+    try:
+        prepare_limiter.check(client, limit, window)
+    except QuotaError as exc:
+        raise HTTPException(429, str(exc)) from exc
     try:
         prepared, _ = await _prepare_automatic(selection)
         return prepared
@@ -159,6 +168,11 @@ async def run_geo_analysis(selection: AutomaticSelection, user_id: str = Depends
         prepared, matrix = await _prepare_automatic(selection)
         if prepared['status'] != 'ready':
             raise GeoCountsError('Load the study and choose the indicated comparison before running.')
+        from app.rnaseq.lifecycle import max_samples
+        if prepared['samples'] > max_samples():
+            raise GeoCountsError(
+                f"Free-tier cap: {prepared['samples']} samples exceeds the {max_samples()}-sample "
+                'limit for hosted DESeq2. Subset the study or use the advanced local/Nextflow route.')
         if not selection.source_sha256 or not selection.source_record_sha256 or selection.source_sha256 != prepared['source_sha256'] or selection.source_record_sha256 != prepared['source_record_sha256']:
             raise GeoCountsError('The GEO source or sample information changed. Load the study again before running.')
         params = ExpressionParameters(organism=prepared['organism'], reference_level=prepared['reference_level'], test_level=prepared['test_level'],
@@ -172,8 +186,16 @@ async def run_geo_analysis(selection: AutomaticSelection, user_id: str = Depends
             with metadata.open('w', newline='') as handle:
                 writer = csv.DictWriter(handle, fieldnames=list(prepared['metadata'][0]), delimiter='\t', lineterminator='\n')
                 writer.writeheader(); writer.writerows(prepared['metadata'])
-            source = {**prepared['source'], 'accession': prepared['accession'], 'source_sha256': prepared['source_sha256'],
+            import time as _time
+            source = {**prepared['source'], 'accession': prepared['accession'], 'filename': prepared['filename'],
+                      'source_sha256': prepared['source_sha256'],
                       'source_record_sha256': prepared['source_record_sha256'], 'group_key': prepared['group_key'],
+                      'design_formula': prepared.get('design_formula'), 'factors': prepared.get('factors', []),
+                      'confirmation': {'groups_confirmed_by_user': True, 'confirmed_at_epoch': _time.time(),
+                                       'group_key': prepared['group_key'], 'groups': prepared['groups'],
+                                       'covariates': prepared['covariates'],
+                                       'design_formula': prepared.get('design_formula'),
+                                       'sample_table': prepared.get('sample_table', [])},
                       'execution_policy': 'user_requested_complete_analysis_with_R_design_and_QC_checks'}
             if (await run_in_threadpool(durable.readiness))['available']:
                 return await run_in_threadpool(durable.enqueue, user=user_id, counts=counts, metadata=metadata,
@@ -187,7 +209,8 @@ async def run_geo_analysis(selection: AutomaticSelection, user_id: str = Depends
     except GeoCountsError as exc:
         raise _bad_geo(exc) from exc
     except RnaSeqExpressionError as exc:
-        raise HTTPException(503 if 'unavailable' in str(exc).lower() else 422, str(exc)) from exc
+        from app.rnaseq.lifecycle import QuotaError
+        raise HTTPException(429 if isinstance(exc, QuotaError) else 503 if 'unavailable' in str(exc).lower() else 422, str(exc)) from exc
 
 
 @router.post('/classify')

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { longApi } from '@/lib/api';
 import { parseExpressionResult, type RnaSeqExpressionResult, type RnaSeqArtifact } from '@/lib/rnaseqExpressionApi';
 
-type Job = { job_id: string; state: string; phase: string; attempts?: number; max_attempts?: number; can_cancel?: boolean; lease_stale?: boolean; error?: string; result?: { run_id: string; checkpoint_sha256?: string; artifacts: RnaSeqArtifact[] } };
+type Job = { job_id: string; state: string; phase: string; attempts?: number; max_attempts?: number; can_cancel?: boolean; lease_stale?: boolean; expires_at?: number | null; retention_notice?: string; error?: string; result?: { run_id: string; checkpoint_sha256?: string; artifacts: RnaSeqArtifact[] } };
 
 function inferTwoGroups(samples: string[]): { groups: string[]; counts: Record<string, number> } | null {
   const stripped = samples.map(sample => sample.trim().replace(/[._-]?\d+$/, '').replace(/[._-]+$/, ''));
@@ -44,7 +44,7 @@ export function DurableJobReview({ jobId, onResult }: { jobId: string; onResult:
         if (!next || typeof next.state !== 'string') throw new Error('Invalid job response');
         setJob(next); setError('');
         if (next.state === 'SUCCEEDED' && next.result) { onResult(parseExpressionResult(next.result)); terminal = true; }
-        if (['FAILED', 'CANCELLED'].includes(next.state)) terminal = true;
+        if (['FAILED', 'CANCELLED', 'EXPIRED'].includes(next.state)) terminal = true;
       } catch (caught) { if (active) setError(recoveryError(caught)); }
     };
     void refresh(); const timer = window.setInterval(refresh, 5000);
@@ -60,19 +60,21 @@ export function DurableJobReview({ jobId, onResult }: { jobId: string; onResult:
   }
   async function cancel() {
     try {
-      await longApi.post(`/api/ngs/v2/rnaseq/recovery/jobs/${encodeURIComponent(jobId)}/cancel`);
-      setJob(current => current ? { ...current, state: 'CANCELLED', can_cancel: false } : current);
+      const response = await longApi.post<{ state: string }>(`/api/ngs/v2/rnaseq/recovery/jobs/${encodeURIComponent(jobId)}/cancel`);
+      setJob(current => current ? { ...current, state: response.data.state, can_cancel: response.data.state === 'CANCELLING' } : current);
       setError('');
     } catch (caught) { setError(recoveryError(caught)); }
   }
   return <section className="data-card space-y-3 p-5" aria-live="polite">
     <h3 className="font-semibold">Retained analysis · {job?.state ?? 'Loading'}</h3>
     <p className="break-all font-mono text-xs">Job: {jobId}</p>
-    <p className="text-xs text-text-muted">Keep this ID to resume after closing the browser. Inputs and the reviewed checkpoint are retained privately on the configured worker volume.</p>
+    <p className="text-xs text-text-muted">Keep this ID to resume after closing the browser. Storage is temporary: queued inputs are deleted after completion or cancellation and result packages expire (24 h by default) and are then deleted.</p>
     {job?.attempts !== undefined && <p className="text-xs">Execution attempts: {job.attempts} / {job.max_attempts ?? 3}</p>}
     {job?.lease_stale && <p role="status" className="text-warn text-sm">The worker heartbeat has expired. A live worker must recover this job before analysis can continue.</p>}
     {job?.can_cancel && <button type="button" onClick={cancel} className="btn-secondary">Cancel retained analysis</button>}
-    {job?.state === 'RUNNING' && <p className="text-xs text-text-muted">This analysis is running. Process termination is unavailable; cancellation is supported while queued or awaiting QC review.</p>}
+    {job?.state === 'RUNNING' && <p className="text-xs text-text-muted">This analysis is running. Cancelling stops the R process; the job then shows as cancelled and its queued inputs are deleted.</p>}
+    {job?.state === 'EXPIRED' && <p role="status" className="text-warn text-sm">This temporary result has expired and was deleted. Re-run the analysis to regenerate it.</p>}
+    {job?.expires_at && job?.state === 'SUCCEEDED' && <p className="text-xs text-text-muted">Result expires {new Date(job.expires_at * 1000).toLocaleString()} — download anything you need before then.</p>}
     {job?.error && <p role="alert" className="text-error">{job.error}</p>}
     {error && <p role="alert" className="text-error">{error}</p>}
     {job?.state === 'QC_REVIEW' && <>

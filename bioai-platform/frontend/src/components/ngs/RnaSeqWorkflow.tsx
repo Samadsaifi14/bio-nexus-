@@ -18,6 +18,9 @@ type Prepared = {
   genes?: number; samples?: number; source_sha256?: string; source_record_sha256?: string;
   group_key?: string; reference_level?: string; test_level?: string;
   groups?: { name: string; samples: number }[]; covariates?: string[];
+  design_formula?: string; design_warnings?: string[];
+  factors?: { key: string; levels: string[]; modelled: boolean; covariate?: string | null; reason?: string | null }[];
+  sample_table?: { sample: string; title?: string; condition: string; characteristics: Record<string, string> }[];
   analysis_status?: string; count_matrix_issue?: string;
   raw_read_fallback?: {
     status: string; provider: string; study_accession: string; study_url: string;
@@ -28,11 +31,18 @@ type Prepared = {
       fastq_files: { url: string; md5: string; bytes: number }[] }[];
   };
 };
-type Job = { state: string; error?: string; result?: unknown; progress?: { step: number; status: string }[] };
+type Job = { state: string; error?: string; result?: unknown; progress?: { step: number; status: string }[]; can_cancel?: boolean; expires_at?: number | null; retention_notice?: string };
 const DEMO = { accession: 'GSE336901', filename: 'GSE336901_Fig3_FFPE_raw_counts_matrix_GEO.csv.gz' };
 const STEPS = ['Inspect counts and library sizes', 'Build sample metadata', 'Construct DESeq2 object and design',
   'Pre-filter low-count genes', 'Normalize counts', 'PCA and sample-distance QC',
   'Fit, shrink and export differential genes', 'Volcano and MA plots', 'Expression heatmap', 'Functional enrichment'];
+function expiryText(expiresAt?: number | string | null): string | null {
+  if (!expiresAt) return null;
+  const ms = typeof expiresAt === 'number' ? expiresAt * 1000 : Date.parse(expiresAt);
+  if (!Number.isFinite(ms)) return null;
+  const hours = Math.max(0, Math.round((ms - Date.now()) / 3600000));
+  return `Temporary free-tier storage: this result expires ${new Date(ms).toLocaleString()} (about ${hours} h left) and is then deleted. Download anything you need before then.`;
+}
 function errorMessage(error: unknown): string {
   const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
   if (typeof detail === 'string') return detail;
@@ -55,6 +65,7 @@ export default function RnaSeqWorkflow() {
   const [groupsConfirmed, setGroupsConfirmed] = useState(false);
   const [liveDemo, setLiveDemo] = useState(false);
   const [llmSuggestion, setLlmSuggestion] = useState('');
+  const [cancelling, setCancelling] = useState(false);
   const rawReadFallback = prepared?.raw_read_fallback;
 
   useEffect(() => {
@@ -74,7 +85,7 @@ export default function RnaSeqWorkflow() {
         if (next.state === 'SUCCEEDED' && next.result) {
           setAnalysis(parseExpressionResult(next.result)); terminal = true;
           window.setTimeout(() => document.getElementById('expression-results')?.scrollIntoView({ behavior: 'smooth' }), 100);
-        } else if (['FAILED', 'CANCELLED', 'QC_REVIEW'].includes(next.state)) terminal = true;
+        } else if (['FAILED', 'CANCELLED', 'QC_REVIEW', 'EXPIRED'].includes(next.state)) terminal = true;
       } catch (caught) { if (active) setPollError(errorMessage(caught)); }
       finally { inFlight = false; }
     };
@@ -114,6 +125,15 @@ export default function RnaSeqWorkflow() {
     } catch (caught) { setError(errorMessage(caught)); setJob({ state: 'FAILED' }); }
     finally { setBusy(false); }
   }
+  async function cancelJob() {
+    if (!jobId || cancelling) return;
+    setCancelling(true);
+    try {
+      const response = await longApi.post<Job>(`/api/ngs/v2/rnaseq/recovery/jobs/${encodeURIComponent(jobId)}/cancel`);
+      setJob(current => ({ ...current, state: response.data.state }));
+    } catch (caught) { setPollError(errorMessage(caught)); }
+    finally { setCancelling(false); }
+  }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const value = query.trim();
@@ -125,7 +145,7 @@ export default function RnaSeqWorkflow() {
       if (!response.data.results.length) setError('No GEO study matched. Try a GSE accession or another search term.');
     } catch (caught) { setError(errorMessage(caught)); } finally { setBusy(false); }
   }
-  const running = busy || Boolean(jobId && !['SUCCEEDED', 'FAILED', 'CANCELLED', 'QC_REVIEW'].includes(job?.state ?? ''));
+  const running = busy || Boolean(jobId && !['SUCCEEDED', 'FAILED', 'CANCELLED', 'QC_REVIEW', 'EXPIRED'].includes(job?.state ?? ''));
   return <div className="scientific-page mx-auto max-w-7xl space-y-6 pb-12">
     <BackButton />
     <PageHeader title="RNA-seq analysis" subtitle="Enter a GEO accession. BioNexus checks deposited counts and sample metadata; when a processed matrix is unavailable, it identifies a traceable raw-read recovery route." />
@@ -172,6 +192,19 @@ export default function RnaSeqWorkflow() {
         {!groupsConfirmed && <div className="space-y-2 rounded-lg border border-glass-border bg-surface-1 p-4">
           <p className="font-semibold">Confirm the sample groups before running</p>
           <p className="text-xs leading-5 text-text-secondary">These groups were suggested from GEO sample metadata ({prepared.group_key}), not chosen by you. Check them against the study design — this is where automation most easily goes wrong. Nothing runs until you confirm.</p>
+          {prepared.design_formula && <p className="text-xs leading-5 text-text-secondary">Statistical design: <span className="font-mono">{prepared.design_formula}</span>{Boolean(prepared.covariates?.length) && <> — adjusting for {prepared.covariates?.join(', ')} so those recorded factors are not mistaken for the group effect</>}.</p>}
+          {prepared.factors?.filter(factor => !factor.modelled).map(factor => <p key={factor.key} role="status" className="text-xs leading-5 text-warn">Not modelled: {factor.key} ({factor.levels.join(', ')}) — {factor.reason}</p>)}
+          {Boolean(prepared.sample_table?.length) && <div className="max-h-64 overflow-auto rounded-lg border border-glass-border">
+            <table className="w-full text-left text-xs">
+              <thead><tr className="border-b border-glass-border"><th className="px-2 py-1 font-semibold">Sample</th><th className="px-2 py-1 font-semibold">Group</th><th className="px-2 py-1 font-semibold">GEO characteristics</th></tr></thead>
+              <tbody>{prepared.sample_table?.map(row => <tr key={row.sample} className="border-b border-glass-border/50 align-top">
+                <td className="px-2 py-1 font-mono">{row.sample}{row.title ? <span className="block font-sans text-text-muted">{row.title}</span> : null}</td>
+                <td className="px-2 py-1">{row.condition}</td>
+                <td className="px-2 py-1 text-text-secondary">{Object.entries(row.characteristics).map(([key, value]) => `${key}: ${value}`).join(' · ')}</td>
+              </tr>)}</tbody>
+            </table>
+          </div>}
+          <p className="text-xs leading-5 text-text-muted">Free-tier limits: up to 100 samples, 2 concurrent jobs per account. Queued inputs are deleted after the run; the result package is temporary (24 h by default) and then deleted — download what you need. Research use only; not a clinical diagnosis.</p>
           <button type="button" disabled={running} onClick={() => void confirmAndRun()} className="btn-primary disabled:opacity-40">Groups are correct — run differential expression</button>
           <button type="button" disabled={running} className="btn-secondary disabled:opacity-40" onClick={async () => {
             setLlmSuggestion('Asking the AI to suggest groups from sample descriptions…');
@@ -204,11 +237,16 @@ export default function RnaSeqWorkflow() {
         return <li key={label} className="flex gap-3 text-sm"><span className="font-mono text-accent-cyan">{String(index + 1).padStart(2, '0')}</span><div>{label}<p className="text-xs text-text-muted">{status}</p></div></li>;
       })}</ol>
       {jobId && <p className="break-all text-xs text-text-muted">Resume ID: {jobId}</p>}
+      {jobId && (job?.can_cancel || ['QUEUED', 'RUNNING'].includes(job?.state ?? '')) && <button type="button" disabled={cancelling} onClick={() => void cancelJob()} className="btn-secondary disabled:opacity-40">{cancelling ? 'Cancelling…' : job?.state === 'RUNNING' ? 'Cancel running analysis' : 'Cancel queued analysis'}</button>}
+      {job?.state === 'CANCELLING' && <p role="status" className="text-sm text-warn">Cancellation requested — the running R process is being stopped.</p>}
+      {job?.state === 'EXPIRED' && <p role="status" className="text-sm text-warn">This temporary result has expired and was deleted. Re-run the study to regenerate it; GEO inputs are re-fetched by accession.</p>}
+      {expiryText(job?.expires_at) && job?.state === 'SUCCEEDED' && <p role="status" className="text-xs leading-5 text-text-secondary">{expiryText(job?.expires_at)}</p>}
       {job?.error && <p role="alert" className="text-sm text-error">{job.error}</p>}
       {pollError && <p role="alert" className="text-sm text-error">{pollError} Your job is retained; status will retry automatically.</p>}
     </section>}
     {error && <p role="alert" className="data-card p-4 text-sm text-error">{error}</p>}
     {job?.state === 'QC_REVIEW' && <p role="status" className="text-sm text-warn">This is an older job awaiting QC approval. Open advanced recovery below and resume it there.</p>}
+{analysis && expiryText((analysis as { expires_at?: string }).expires_at) && <p role="status" className="data-card p-4 text-xs leading-5 text-text-secondary">{expiryText((analysis as { expires_at?: string }).expires_at)}</p>}
     {analysis && <section className="data-card p-5 space-y-2">
       <h2 className="font-semibold">Continue with gene-set and pathway enrichment</h2>
       <p className="text-sm text-text-secondary">Use the differential-expression table, tested-gene background and recorded organism from this run. GO is included when available; continue with preranked GSEA or a supplied pathway gene-set collection without copying gene lists.</p>

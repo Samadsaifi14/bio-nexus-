@@ -11,7 +11,11 @@ import mimetypes
 import os
 import re
 import shutil
+import signal
 import subprocess
+import threading
+import time
+from datetime import datetime, timezone
 import tempfile
 import uuid
 import zipfile
@@ -237,8 +241,22 @@ def write_reproducibility_bundle(outdir: Path, counts_path: Path, metadata_path:
     """Keep inputs, exact R code, outputs and a checksum index together."""
     target = outdir / "reproducibility_bundle.zip"
     entries = {p.name: p for p in outdir.iterdir() if p.is_file() and p != target}
-    entries.update({"inputs/counts.tsv": counts_path, "inputs/metadata.tsv": metadata_path,
+    entries.update({"inputs/metadata.tsv": metadata_path,
                     "code/deseq2_analysis.R": R_SCRIPT, "code/go_enrichment.R": R_SCRIPT.with_name("go_enrichment.R")})
+    # GEO deposited counts are re-fetchable by accession + pinned SHA-256, so
+    # the temporary result package does not keep a second copy of the matrix.
+    # User uploads are not re-fetchable and stay in the (expiring) bundle.
+    source_meta = provenance.get("source_metadata") or {}
+    refetchable = bool(source_meta.get("accession") and source_meta.get("source_sha256"))
+    recovery_note = None
+    if refetchable:
+        recovery_note = (
+            f"Count matrix not duplicated in this temporary package.\n"
+            f"Re-fetch GEO series {source_meta['accession']} supplement "
+            f"{source_meta.get('filename') or '(see manifest source)'} and verify "
+            f"SHA-256 {source_meta['source_sha256']} before re-running.\n")
+    else:
+        entries["inputs/counts.tsv"] = counts_path
     portable_manifest = None
     if provenance.get("input_kind") == "salmon":
         if not tx2gene_path:
@@ -257,6 +275,8 @@ def write_reproducibility_bundle(outdir: Path, counts_path: Path, metadata_path:
         for name, path in sorted(entries.items()):
             archive.write(path, name)
         archive.writestr("artifact_index.json", json.dumps(index, indent=2))
+        if recovery_note:
+            archive.writestr("inputs/RECOVERY.txt", recovery_note)
         if portable_manifest is not None:
             archive.writestr("portable_quant_manifest.tsv", portable_manifest.getvalue())
             archive.writestr("SALMON_README.txt", "inputs/counts.tsv preserves the original manifest bytes. portable_quant_manifest.tsv points to the bundled quant.sf files relative to the ZIP extraction directory. inputs/tx2gene.tsv preserves the annotation mapping.\n")
@@ -316,7 +336,21 @@ def validate_artifacts(outdir: Path, summary: dict, stage: str) -> None:
         raise RnaSeqExpressionError("Required output artifacts missing: " + ", ".join(missing))
 
 
-def _run_r(counts_path: Path, metadata_path: Path, outdir: Path, params: ExpressionParameters, timeout_seconds: int = 600, *, stage: str = "full", checkpoint_path: Path | None = None, input_kind: str = "raw_counts", tx2gene_path: Path | None = None, progress_path: Path | None = None) -> dict[str, Any]:
+def _kill_process_group(process: subprocess.Popen) -> None:
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+    except (ProcessLookupError, PermissionError, OSError):
+        process.terminate()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError, OSError):
+            process.kill()
+
+
+def _run_r(counts_path: Path, metadata_path: Path, outdir: Path, params: ExpressionParameters, timeout_seconds: int = 600, *, stage: str = "full", checkpoint_path: Path | None = None, input_kind: str = "raw_counts", tx2gene_path: Path | None = None, progress_path: Path | None = None, cancel_event: threading.Event | None = None) -> dict[str, Any]:
     rscript = shutil.which(os.environ.get("BIONEXUS_RSCRIPT", "Rscript"))
     if not rscript:
         raise RnaSeqExpressionError("Rscript is not installed in the backend runtime; DESeq2 execution is unavailable.")
@@ -343,9 +377,28 @@ def _run_r(counts_path: Path, metadata_path: Path, outdir: Path, params: Express
         environment = dict(os.environ, BIONEXUS_EXPRESSION_STAGE=stage, BIONEXUS_EXPRESSION_INPUT=input_kind,
                            BIONEXUS_EXPRESSION_CHECKPOINT=str(checkpoint_path or ""), BIONEXUS_TX2GENE=str(tx2gene_path or ""),
                            BIONEXUS_EXPRESSION_PROGRESS=str(progress_path or ""))
-        completed = subprocess.run(argv, env=environment, capture_output=True, text=True, timeout=timeout_seconds, check=False)
-    except subprocess.TimeoutExpired as exc:
-        raise RnaSeqExpressionError(f"DESeq2 execution exceeded {timeout_seconds} seconds.") from exc
+        process = subprocess.Popen(argv, env=environment, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, text=True, start_new_session=True)
+        deadline = time.monotonic() + timeout_seconds
+        while True:
+            try:
+                stdout, stderr = process.communicate(timeout=1)
+                break
+            except subprocess.TimeoutExpired:
+                if cancel_event is not None and cancel_event.is_set():
+                    _kill_process_group(process)
+                    process.communicate()
+                    from app.rnaseq.lifecycle import CancelledError
+                    raise CancelledError("Analysis cancelled by its owner; the R process was stopped.")
+                if time.monotonic() >= deadline:
+                    _kill_process_group(process)
+                    process.communicate()
+                    raise RnaSeqExpressionError(f"DESeq2 execution exceeded {timeout_seconds} seconds.")
+        completed = subprocess.CompletedProcess(argv, process.returncode, stdout, stderr)
+    except (RnaSeqExpressionError, OSError) as exc:
+        if isinstance(exc, RnaSeqExpressionError):
+            raise
+        raise RnaSeqExpressionError(f"DESeq2 execution could not start: {exc}") from exc
     (outdir / "R_stdout.log").write_text(completed.stdout or "", encoding="utf-8")
     (outdir / "R_stderr.log").write_text(completed.stderr or "", encoding="utf-8")
     if completed.returncode != 0:
@@ -376,6 +429,7 @@ def execute_expression_analysis(
     input_kind: str = "raw_counts",
     tx2gene_path: Path | None = None,
     progress_path: Path | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> dict[str, Any]:
     params.validate()
     if counts_path.stat().st_size > MAX_COUNTS_BYTES:
@@ -397,7 +451,7 @@ def execute_expression_analysis(
         outdir.mkdir(parents=True, exist_ok=True)
         summary = _run_r(counts_path, metadata_path, outdir, params, stage=stage, checkpoint_path=checkpoint_path,
                          input_kind=input_kind, tx2gene_path=tx2gene_path,
-                         **({"progress_path": progress_path} if progress_path else {}))
+                         **({"progress_path": progress_path} if progress_path else {}), cancel_event=cancel_event)
         validate_artifacts(outdir, summary, stage)
 
         provenance = {
@@ -423,9 +477,20 @@ def execute_expression_analysis(
             "stage": stage, "input_kind": input_kind,
             "claim_boundary": "Deterministic statistical output; biological interpretation and external validation remain separate.",
         }
+        from app.rnaseq.lifecycle import iso as _iso, result_ttl_seconds, retention_notice
+        created_epoch = time.time()
+        expires_epoch = created_epoch + result_ttl_seconds()
+        source_meta = source_metadata or {}
         manifest = {
             "run_id": run_id,
             "state": "QC_READY" if stage == "qc" else "SUCCEEDED",
+            "created_at": _iso(created_epoch),
+            "expires_at": _iso(expires_epoch),
+            "retention": {"policy": "temporary_free_tier", "ttl_hours": result_ttl_seconds() // 3600,
+                          "notice": retention_notice(expires_epoch)},
+            "design_formula": source_meta.get("design_formula") or summary.get("design"),
+            "factors": source_meta.get("factors", []),
+            "confirmation": source_meta.get("confirmation"),
             "summary": summary,
             "provenance": provenance,
             "artifacts": [],
@@ -457,4 +522,13 @@ def load_manifest(user_id: str, run_id: str) -> dict[str, Any]:
     if not isinstance(raw, (bytes, bytearray)):
         raise RnaSeqExpressionError("RNA-seq manifest could not be read.")
     manifest = json.loads(bytes(raw).decode("utf-8"))
+    from app.rnaseq.lifecycle import parse_iso
+    expires = parse_iso(manifest.get("expires_at"))
+    if expires and time.time() >= expires:
+        raise RnaSeqExpressionError(
+            "This temporary RNA-seq result package has expired and is being deleted. "
+            "Re-run the analysis (GEO inputs can be re-fetched by accession) to regenerate it.")
+    if not expires:
+        manifest.setdefault("retention", {"policy": "legacy_unrecorded",
+            "notice": "Legacy result without a recorded expiry; the storage migration assigns the standard retention window."})
     return _hydrate_manifest(manifest, prefix)

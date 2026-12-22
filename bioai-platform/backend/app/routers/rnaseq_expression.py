@@ -40,7 +40,8 @@ def _parse_covariates(raw: str) -> tuple[str, ...]:
 
 
 def _http_error(exc: RnaSeqExpressionError) -> HTTPException:
-    status = 503 if "Rscript is not installed" in str(exc) or "unavailable" in str(exc).lower() else 422
+    from app.rnaseq.lifecycle import QuotaError
+    status = 429 if isinstance(exc, QuotaError) else 503 if "Rscript is not installed" in str(exc) or "unavailable" in str(exc).lower() else 422
     return HTTPException(status_code=status, detail=str(exc))
 
 
@@ -102,7 +103,7 @@ def expression_capabilities():
         },
         "enrichment": {"databases": ["GO", "GO:BP", "GO:MF", "GO:CC", "CUSTOM"],
             "methods": ["ora", "ranked_wilcoxon", "gsea"], "custom_gmt": True, "saved_run_retry": True},
-        "privacy": "Reviewed inputs and QC checkpoints are retained privately on the persistent worker volume. Derived artifacts are stored in a private per-user bucket.",
+        "privacy": "Temporary free-tier storage: queued inputs are deleted after completion or cancellation, and result packages expire (default 24 h) and are then deleted from the private per-user bucket.",
     }
 
 

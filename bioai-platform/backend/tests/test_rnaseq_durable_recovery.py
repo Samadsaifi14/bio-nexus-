@@ -194,7 +194,7 @@ def test_monitoring_is_owner_scoped_and_bounded(queue):
     with durable.db() as connection:
         connection.execute("UPDATE jobs SET heartbeat=? WHERE id=?", (time.time() - 1000, queue))
     observed = durable.status(queue, "alice")
-    assert observed["lease_stale"] is True and observed["can_cancel"] is False
+    assert observed["lease_stale"] is True and observed["can_cancel"] is True  # running jobs cancel via flag + R kill
 
 
 def test_cancel_is_owner_scoped_idempotent_and_unclaimable(queue):
@@ -205,10 +205,11 @@ def test_cancel_is_owner_scoped_idempotent_and_unclaimable(queue):
     assert durable.claim("worker") is None
 
 
-def test_running_cancel_never_claims_process_termination(queue):
+def test_running_cancel_requests_process_termination(queue):
     durable.claim("worker")
-    with pytest.raises(RnaSeqExpressionError, match="termination is unavailable"):
-        durable.cancel(queue, "alice")
+    result = durable.cancel(queue, "alice")
+    assert result["state"] == "CANCELLING"
+    # Honest intermediate state: still RUNNING until the worker stops R.
     assert durable.status(queue, "alice")["state"] == "RUNNING"
 
 

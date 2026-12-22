@@ -25,6 +25,9 @@ from app.rnaseq.expression import (ExpressionParameters, RnaSeqExpressionError,
 
 LEASE_SECONDS = 120
 MAX_ATTEMPTS = 3
+_CANCEL_EVENTS: dict[str, threading.Event] = {}
+_CANCEL_LOCK = threading.Lock()
+_LAST_SWEEP = 0.0
 
 
 def root() -> Path:
@@ -79,6 +82,16 @@ def enqueue(user: str, counts: Path, metadata: Path, params: ExpressionParameter
     if not status["available"]:
         raise RnaSeqExpressionError("Durable execution unavailable: " + ", ".join(status["missing"]))
     params.validate()
+    from app.rnaseq.lifecycle import check_quotas
+    now_q = time.time()
+    with db() as connection:
+        owner_rows = connection.execute(
+            "SELECT state, created FROM jobs WHERE owner=? AND created > ?",
+            (owner_key(user), now_q - 86400)).fetchall()
+        depth = connection.execute(
+            "SELECT COUNT(*) AS n FROM jobs WHERE state IN ('QUEUED','RUNNING','QC_REVIEW')").fetchone()["n"]
+    check_quotas(owner_active=sum(r["state"] in ("QUEUED", "RUNNING", "QC_REVIEW") for r in owner_rows),
+                 owner_last_day=len(owner_rows), queue_depth=depth)
     job_id = str(uuid.uuid4())
     folder = root() / job_id
     folder.mkdir(mode=0o700)
@@ -102,7 +115,9 @@ def enqueue(user: str, counts: Path, metadata: Path, params: ExpressionParameter
                 writer.writerow([row["sample"], str(folder / name)])
             (folder / "counts.tsv").write_text(text.getvalue())
         checksums = {p.name: sha256_file(p) for p in folder.iterdir() if p.is_file()}
-        payload = {"params": asdict(params), "source": source, "input_kind": input_kind, "checksums": checksums, "engine_sha256": sha256_file(R_SCRIPT)}
+        from app.rnaseq.lifecycle import queued_input_ttl_seconds
+        payload = {"params": asdict(params), "source": source, "input_kind": input_kind, "checksums": checksums, "engine_sha256": sha256_file(R_SCRIPT),
+                   "expires_at": time.time() + queued_input_ttl_seconds()}
         now = time.time()
         (folder / "owner.txt").write_text(user)
         (folder / "owner.txt").chmod(0o600)
@@ -112,7 +127,7 @@ def enqueue(user: str, counts: Path, metadata: Path, params: ExpressionParameter
     except Exception:
         shutil.rmtree(folder)
         raise
-    return {"job_id": job_id, "state": "QUEUED"}
+    return {"job_id": job_id, "state": "QUEUED", "expires_at": payload["expires_at"]}
 
 
 def _owned(connection, job_id: str, user: str):
@@ -123,8 +138,19 @@ def _owned(connection, job_id: str, user: str):
 
 
 def status(job_id: str, user: str) -> dict:
+    from app.rnaseq.lifecycle import is_expired, recorded_expiry, retention_notice
     with db() as connection:
         row = _owned(connection, job_id, user)
+    row = dict(row)
+    try:
+        row["payload"] = json.loads(row["payload"])
+    except (TypeError, ValueError):
+        row["payload"] = {}
+    if is_expired(row) and row["state"] not in ("QUEUED", "RUNNING"):
+        return {"job_id": job_id, "state": "EXPIRED", "phase": row["phase"],
+                "attempts": row["attempts"], "error": "Temporary result expired and was deleted.",
+                "result": None, "progress": [], "expires_at": recorded_expiry(row),
+                "retention_notice": retention_notice(recorded_expiry(row)), **_monitor(row)}
     result = json.loads(row["result"]) if row["result"] else None
     if result:
         digest = result.get("checkpoint_sha256")
@@ -134,6 +160,8 @@ def status(job_id: str, user: str) -> dict:
     return {"job_id": job_id, "state": row["state"], "phase": row["phase"],
             "attempts": row["attempts"], "error": row["error"], "result": result,
             "progress": read_progress(root() / job_id / f"progress_{row['attempts']}.jsonl"),
+            "expires_at": recorded_expiry(row),
+            "retention_notice": retention_notice(recorded_expiry(row)),
             **_monitor(row)}
 
 
@@ -164,7 +192,7 @@ def _monitor(row) -> dict:
             "heartbeat_age_seconds": age if row["state"] == "RUNNING" else None,
             "lease_stale": row["state"] == "RUNNING" and (age is None or age > LEASE_SECONDS),
             "max_attempts": MAX_ATTEMPTS,
-            "can_cancel": row["state"] in {"QUEUED", "QC_REVIEW"}}
+            "can_cancel": row["state"] in {"QUEUED", "QC_REVIEW", "RUNNING"}}
 
 
 def list_jobs(user: str, limit: int = 50) -> dict:
@@ -174,25 +202,59 @@ def list_jobs(user: str, limit: int = 50) -> dict:
     with db() as connection:
         rows = connection.execute("SELECT * FROM jobs WHERE owner=? ORDER BY created DESC, id LIMIT ?",
                                   (owner_key(user), limit)).fetchall()
-    return {"jobs": [{"job_id": row["id"], "state": row["state"], "phase": row["phase"],
-                      "attempts": row["attempts"], "error": row["error"], **_monitor(row)} for row in rows]}
+    from app.rnaseq.lifecycle import is_expired, recorded_expiry
+    jobs = []
+    for row in rows:
+        record = dict(row)
+        try:
+            record["payload"] = json.loads(record["payload"])
+        except (TypeError, ValueError):
+            record["payload"] = {}
+        jobs.append({"job_id": row["id"],
+                     "state": "EXPIRED" if is_expired(record) and row["state"] not in ("QUEUED", "RUNNING") else row["state"],
+                     "phase": row["phase"], "attempts": row["attempts"], "error": row["error"],
+                     "expires_at": recorded_expiry(record), **_monitor(row)})
+    return {"jobs": jobs}
+
+
+def _delete_local_inputs(job_id: str, payload: dict | None = None) -> None:
+    folder = root() / job_id
+    names = list((payload or {}).get("checksums", {})) or ["counts.tsv", "metadata.tsv"]
+    for name in names:
+        if Path(name).name == name:
+            (folder / name).unlink(missing_ok=True)
+    for extra in folder.glob("qc_*.rds"):
+        extra.unlink(missing_ok=True)
 
 
 def cancel(job_id: str, user: str) -> dict:
-    """Cancel only work that has no running process; serialize against claims."""
+    """Cancel queued/QC work immediately; running work via flag + R kill."""
     with db() as connection:
         connection.execute("BEGIN IMMEDIATE")
         row = _owned(connection, job_id, user)
         if row["state"] == "CANCELLED":
             connection.commit()
             return {"job_id": job_id, "state": "CANCELLED"}
+        if row["state"] == "RUNNING":
+            payload = json.loads(row["payload"]); payload["cancel_requested"] = True
+            connection.execute("UPDATE jobs SET payload=?, updated=? WHERE id=?",
+                               (json.dumps(payload), time.time(), job_id))
+            connection.commit()
+            with _CANCEL_LOCK:
+                event = _CANCEL_EVENTS.get(job_id)
+            if event:
+                event.set()
+            (root() / job_id / "CANCEL_REQUESTED").write_text("1")
+            return {"job_id": job_id, "state": "CANCELLING",
+                    "message": "Cancellation requested; the running R process is being stopped."}
         if row["state"] not in {"QUEUED", "QC_REVIEW"}:
-            raise RnaSeqExpressionError("Only queued jobs or jobs awaiting QC review can be cancelled; running process termination is unavailable")
+            raise RnaSeqExpressionError("Only queued, QC-review or running jobs can be cancelled")
+        payload = json.loads(row["payload"])
         connection.execute("UPDATE jobs SET state='CANCELLED', updated=?, lease=NULL WHERE id=?",
                            (time.time(), job_id))
         connection.commit()
+    _delete_local_inputs(job_id, payload)
     return {"job_id": job_id, "state": "CANCELLED"}
-
 
 def approve(job_id: str, user: str, checkpoint_sha256: str) -> dict:
     with db() as connection:
@@ -239,7 +301,12 @@ def tick(worker_id: str, job: dict | None = None) -> None:
 
 def run_job(job: dict) -> None:
     folder = root() / job["id"]
-    payload = json.loads(job["payload"])
+    payload = json.loads(job["payload"]) if isinstance(job["payload"], str) else job["payload"]
+    cancel_event = threading.Event()
+    if payload.get("cancel_requested") or (folder / "CANCEL_REQUESTED").exists():
+        cancel_event.set()
+    with _CANCEL_LOCK:
+        _CANCEL_EVENTS[job["id"]] = cancel_event
     result = None
     state = "FAILED"
     error = None
@@ -255,11 +322,11 @@ def run_job(job: dict) -> None:
             raise RnaSeqExpressionError("Reviewed QC checkpoint checksum mismatch")
         result = execute_expression_analysis(user_id=(folder / "owner.txt").read_text(),
             counts_path=folder / "counts.tsv", metadata_path=folder / "metadata.tsv",
-            params=ExpressionParameters(**payload["params"]), source_label="reviewed-recovery",
+            params=ExpressionParameters(**payload["params"]), source_label=__import__("app.rnaseq.lifecycle", fromlist=["source_label_for"]).source_label_for(payload["source"]),
             source_metadata={**payload["source"], "input_checksums": payload["checksums"], "qc_review": payload.get("qc_review")},
             stage=job["phase"], checkpoint_path=checkpoint, input_kind=payload["input_kind"],
             tx2gene_path=folder / "tx2gene.tsv" if payload["input_kind"] == "salmon" else None,
-            progress_path=folder / f"progress_{job['attempts'] + 1}.jsonl")
+            progress_path=folder / f"progress_{job['attempts'] + 1}.jsonl", cancel_event=cancel_event)
         if job["phase"] == "qc":
             result["checkpoint_sha256"] = sha256_file(checkpoint)
             result["checkpoint_file"] = checkpoint.name
@@ -267,13 +334,51 @@ def run_job(job: dict) -> None:
         else:
             state = "SUCCEEDED"
     except Exception as exc:
+        from app.rnaseq.lifecycle import CancelledError
         error = str(exc)[:1000]
+        if isinstance(exc, CancelledError) or cancel_event.is_set():
+            state = "CANCELLED"
         # Invalid scientific inputs do not retry; infrastructure interruptions can.
-        if not isinstance(exc, RnaSeqExpressionError) and job["attempts"] + 1 < MAX_ATTEMPTS:
+        elif not isinstance(exc, RnaSeqExpressionError) and job["attempts"] + 1 < MAX_ATTEMPTS:
             state = "QUEUED"
+    finally:
+        with _CANCEL_LOCK:
+            _CANCEL_EVENTS.pop(job["id"], None)
+    if state in ("SUCCEEDED", "CANCELLED"):
+        # Inputs are re-fetchable (GEO) or already captured in the expiring
+        # result bundle (uploads); queued copies do not outlive the run.
+        # QC_REVIEW keeps inputs for the inference phase.
+        _delete_local_inputs(job["id"], payload)
+    if state in ("SUCCEEDED", "QC_REVIEW"):
+        from app.rnaseq.lifecycle import result_ttl_seconds
+        payload["expires_at"] = time.time() + result_ttl_seconds()
     with db() as connection:
-        connection.execute("UPDATE jobs SET state=?,result=?,error=?,updated=?,lease=NULL WHERE id=? AND lease=?",
-                           (state, json.dumps(result) if result else None, error, time.time(), job["id"], job["lease"]))
+        connection.execute("UPDATE jobs SET state=?,result=?,error=?,payload=?,updated=?,lease=NULL WHERE id=? AND lease=?",
+                           (state, json.dumps(result) if result else None, error, json.dumps(payload), time.time(), job["id"], job["lease"]))
+
+
+def sweep_expired(now: float | None = None) -> int:
+    """Delete expired local job folders/rows (recorded expiry only)."""
+    from app.rnaseq.lifecycle import is_expired
+    moment = now or time.time()
+    removed = 0
+    try:
+        with db() as connection:
+            rows = [dict(r) for r in connection.execute("SELECT * FROM jobs").fetchall()]
+    except Exception:
+        return 0
+    for row in rows:
+        try:
+            row["payload"] = json.loads(row["payload"])
+        except (TypeError, ValueError):
+            row["payload"] = {}
+        if row["state"] in ("QUEUED", "RUNNING") or not is_expired(row, moment):
+            continue
+        shutil.rmtree(root() / row["id"], ignore_errors=True)
+        with db() as connection:
+            connection.execute("DELETE FROM jobs WHERE id=?", (row["id"],))
+        removed += 1
+    return removed
 
 
 def main(stop: threading.Event | None = None) -> None:
@@ -281,6 +386,17 @@ def main(stop: threading.Event | None = None) -> None:
     worker_id = str(uuid.uuid4())
     stop = stop or threading.Event()
     while not stop.is_set():
+        global _LAST_SWEEP
+        if time.time() - _LAST_SWEEP > 900:
+            _LAST_SWEEP = time.time()
+            try:
+                if storage_backend() == 'supabase':
+                    from app.rnaseq import remote_queue
+                    remote_queue.sweep_expired()
+                else:
+                    sweep_expired()
+            except Exception:
+                logging.getLogger(__name__).warning('Expired RNA-seq sweep failed; will retry')
         try:
             tick(worker_id)
             job = claim(worker_id)
@@ -291,8 +407,16 @@ def main(stop: threading.Event | None = None) -> None:
             stop.wait(3); continue
         done = threading.Event()
         def heartbeat():
-            while not done.wait(10):
+            while not done.wait(5):
                 tick(worker_id, job)
+                try:
+                    if storage_backend() != 'supabase' and (root() / job["id"] / "CANCEL_REQUESTED").exists():
+                        with _CANCEL_LOCK:
+                            event = _CANCEL_EVENTS.get(job["id"])
+                        if event:
+                            event.set()
+                except Exception:
+                    pass
         thread = threading.Thread(target=heartbeat, daemon=True); thread.start()
         try:
             run_job(job)

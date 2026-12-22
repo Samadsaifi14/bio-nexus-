@@ -50,6 +50,29 @@ def _prefix(user: str, job_id: str) -> str:
     return f'{_safe_user_key(user)}/queued/{_id(job_id)}'
 
 
+_CANCEL_EVENTS: dict[str, threading.Event] = {}
+
+
+def _delete_prefix(prefix: str, known_names=()) -> None:
+    """Best-effort removal of every object under a job/result prefix."""
+    storage = get_supabase().storage.from_(BUCKET)
+    names = set(known_names)
+    lister = getattr(storage, 'list', None)
+    if callable(lister):
+        try:
+            for entry in lister(prefix) or []:
+                name = entry.get('name') if isinstance(entry, dict) else getattr(entry, 'name', None)
+                if name:
+                    names.add(name)
+        except Exception:
+            logger.warning('Could not list expired RNA-seq prefix for deletion')
+    if names:
+        try:
+            storage.remove([f'{prefix}/{name}' for name in sorted(names)])
+        except Exception:
+            logger.warning('Could not delete expired RNA-seq objects')
+
+
 def _rows(query) -> list[dict]:
     result = query.execute()
     if not isinstance(result.data, list):
@@ -107,6 +130,13 @@ def enqueue(user: str, counts: Path, metadata: Path, params: ExpressionParameter
     if not ready['available']:
         raise RnaSeqExpressionError('Durable execution unavailable: ' + ', '.join(ready['missing']))
     params.validate()
+    from app.rnaseq.lifecycle import ACTIVE_STATES, check_quotas, max_queue_depth
+    owner_rows = _rows(get_supabase().table(TABLE).select('state,created')
+                       .eq('owner', _owner(user)).gt('created', time.time() - 86400).limit(500))
+    depth = sum(len(_rows(get_supabase().table(TABLE).select('id').eq('state', state)
+                          .limit(max_queue_depth() + 1))) for state in ACTIVE_STATES)
+    check_quotas(owner_active=sum(r.get('state') in ACTIVE_STATES for r in owner_rows),
+                 owner_last_day=len(owner_rows), queue_depth=depth)
     job_id = str(uuid.uuid4()); prefix = _prefix(user,job_id)
     files = {'counts.tsv':counts.read_bytes(), 'metadata.tsv':metadata.read_bytes()}
     for name, body in (extras or {}).items():
@@ -118,9 +148,11 @@ def enqueue(user: str, counts: Path, metadata: Path, params: ExpressionParameter
     try:
         for name, body in files.items():
             path = f'{prefix}/{name}'; _upload_bytes(path,body,'application/octet-stream'); uploaded.append(path)
+        from app.rnaseq.lifecycle import queued_input_ttl_seconds
         payload = {'params':asdict(params),'source':source,'input_kind':input_kind,
                    'checksums':{n:hashlib.sha256(b).hexdigest() for n,b in files.items()},
-                   'engine_sha256':sha256_file(R_SCRIPT)}
+                   'engine_sha256':sha256_file(R_SCRIPT),
+                   'expires_at':time.time() + queued_input_ttl_seconds()}
         now=time.time()
         _rows(get_supabase().table(TABLE).insert({'id':job_id,'owner':_owner(user),'user_id':user,
             'state':'QUEUED','phase':'full' if full_analysis else 'qc','payload':payload,
@@ -131,7 +163,7 @@ def enqueue(user: str, counts: Path, metadata: Path, params: ExpressionParameter
             try: get_supabase().storage.from_(BUCKET).remove(uploaded)
             except Exception: logger.warning('Unpublished expression inputs could not be cleaned up')
         raise
-    return {'job_id':job_id,'state':'QUEUED'}
+    return {'job_id':job_id,'state':'QUEUED','expires_at':payload['expires_at']}
 
 
 def _monitor(row: dict) -> dict:
@@ -140,31 +172,59 @@ def _monitor(row: dict) -> dict:
 
 
 def status(job_id: str, user: str) -> dict:
+    from app.rnaseq.lifecycle import is_expired, recorded_expiry, retention_notice
     row=_owned(job_id,user); result=row.get('result')
+    expiry = recorded_expiry(row)
+    if is_expired(row) and row['state'] not in ('QUEUED','RUNNING'):
+        return {'job_id':row['id'],'state':'EXPIRED','phase':row['phase'],'attempts':row['attempts'],
+                'error':'Temporary result expired and was deleted.','result':None,
+                'progress':[],'expires_at':expiry,'retention_notice':retention_notice(expiry),
+                **_monitor(row)}
     if result:
-        result={**load_manifest(user,result['run_id']),
-                **({'checkpoint_sha256':result['checkpoint_sha256']} if result.get('checkpoint_sha256') else {})}
+        try:
+            result={**load_manifest(user,result['run_id']),
+                    **({'checkpoint_sha256':result['checkpoint_sha256']} if result.get('checkpoint_sha256') else {})}
+            expiry = expiry or __import__('app.rnaseq.lifecycle', fromlist=['parse_iso']).parse_iso(result.get('expires_at'))
+        except RnaSeqExpressionError as exc:
+            if 'expired' in str(exc):
+                return {'job_id':row['id'],'state':'EXPIRED','phase':row['phase'],
+                        'attempts':row['attempts'],'error':str(exc),'result':None,'progress':[],
+                        'expires_at':expiry,'retention_notice':retention_notice(expiry),**_monitor(row)}
+            raise
     return {'job_id':row['id'],'state':row['state'],'phase':row['phase'],'attempts':row['attempts'],
-            'error':row.get('error'),'result':result,'progress':row.get('progress') or [],**_monitor(row)}
+            'error':row.get('error'),'result':result,'progress':row.get('progress') or [],
+            'expires_at':expiry,'retention_notice':retention_notice(expiry),**_monitor(row)}
 
 
 def list_jobs(user: str, limit: int = 50) -> dict:
     if not 1 <= limit <= 100:
         raise RnaSeqExpressionError('Job list limit must be between 1 and 100')
     rows=_rows(get_supabase().table(TABLE).select('*').eq('owner',_owner(user)).order('created',desc=True).limit(limit))
-    return {'jobs':[{'job_id':r['id'],'state':r['state'],'phase':r['phase'],'attempts':r['attempts'],
-                     'error':r.get('error'),**_monitor(r)} for r in rows]}
+    from app.rnaseq.lifecycle import is_expired, recorded_expiry
+    return {'jobs':[{'job_id':r['id'],
+                     'state':'EXPIRED' if is_expired(r) and r['state'] not in ('QUEUED','RUNNING') else r['state'],
+                     'phase':r['phase'],'attempts':r['attempts'],
+                     'error':r.get('error'),'expires_at':recorded_expiry(r),**_monitor(r)} for r in rows]}
 
 
 def cancel(job_id: str, user: str) -> dict:
     row=_owned(job_id,user)
     if row['state']=='CANCELLED': return {'job_id':row['id'],'state':'CANCELLED'}
+    if row['state']=='RUNNING':
+        payload={**(row.get('payload') or {}),'cancel_requested':True}
+        changed=_rows(get_supabase().table(TABLE).update({'payload':payload,'updated':time.time()})
+                      .eq('id',row['id']).eq('owner',_owner(user)).eq('state','RUNNING'))
+        if not changed: raise RnaSeqExpressionError('Job state changed; reload before cancelling')
+        event=_CANCEL_EVENTS.get(row['id'])
+        if event: event.set()
+        return {'job_id':row['id'],'state':'CANCELLING',
+                'message':'Cancellation requested; the running R process is being stopped.'}
     if row['state'] not in ('QUEUED','QC_REVIEW'):
-        raise RnaSeqExpressionError('Only queued jobs or jobs awaiting QC review can be cancelled; running process termination is unavailable')
+        raise RnaSeqExpressionError('Only queued, QC-review or running jobs can be cancelled')
     changed=_rows(get_supabase().table(TABLE).update({'state':'CANCELLED','lease':None,'updated':time.time()}).eq('id',row['id']).eq('owner',_owner(user)).eq('state',row['state']))
     if not changed: raise RnaSeqExpressionError('Job state changed; reload before cancelling')
+    _delete_prefix(_prefix(user,row['id']), (row.get('payload') or {}).get('checksums', {}))
     return {'job_id':row['id'],'state':'CANCELLED'}
-
 
 def approve(job_id: str, user: str, checkpoint_sha256: str) -> dict:
     row=_owned(job_id,user)
@@ -194,6 +254,9 @@ def tick(worker_id: str, job: dict | None = None) -> None:
 
 def run_job(job: dict) -> None:
     payload=job['payload']; prefix=_prefix(job['user_id'],job['id'])
+    cancel_event=threading.Event()
+    if payload.get('cancel_requested'): cancel_event.set()
+    _CANCEL_EVENTS[job['id']]=cancel_event
     result=None; state='FAILED'; error=None
     with tempfile.TemporaryDirectory(prefix='bionexus-expression-') as scratch:
         folder=Path(scratch); progress=folder/'progress.jsonl'
@@ -202,6 +265,9 @@ def run_job(job: dict) -> None:
             from app.rnaseq.durable import read_progress
             while not done.wait(5):
                 try:
+                    current=_owned(job['id'],job['user_id'])
+                    if (current.get('payload') or {}).get('cancel_requested'):
+                        cancel_event.set()
                     tick('expression-'+job['lease'],job)
                     _rows(get_supabase().table(TABLE).update({'progress':read_progress(progress)}).eq('id',job['id']).eq('lease',job['lease']).eq('state','RUNNING'))
                 except Exception: logger.warning('Expression heartbeat/progress update unavailable')
@@ -225,20 +291,71 @@ def run_job(job: dict) -> None:
                     writer.writerow([row['sample'],str(folder/name)])
                 (folder/'counts.tsv').write_text(out.getvalue())
             result=execute_expression_analysis(user_id=job['user_id'],counts_path=folder/'counts.tsv',metadata_path=folder/'metadata.tsv',
-                params=ExpressionParameters(**payload['params']),source_label='reviewed-recovery',
+                params=ExpressionParameters(**payload['params']),source_label=__import__('app.rnaseq.lifecycle',fromlist=['source_label_for']).source_label_for(payload['source']),
                 source_metadata={**payload['source'],'input_checksums':payload['checksums'],'qc_review':payload.get('qc_review')},
                 stage=job['phase'],checkpoint_path=checkpoint,input_kind=payload['input_kind'],
-                tx2gene_path=folder/'tx2gene.tsv' if payload['input_kind']=='salmon' else None,progress_path=progress)
+                tx2gene_path=folder/'tx2gene.tsv' if payload['input_kind']=='salmon' else None,progress_path=progress,cancel_event=cancel_event)
             if job['phase']=='qc':
                 digest=sha256_file(checkpoint)
                 _upload_bytes(f'{prefix}/{checkpoint.name}',checkpoint.read_bytes(),'application/octet-stream')
                 result={**result,'checkpoint_sha256':digest,'checkpoint_file':checkpoint.name}; state='QC_REVIEW'
             else: state='SUCCEEDED'
         except Exception as exc:
+            from app.rnaseq.lifecycle import CancelledError
             error=str(exc)[:1000]
-            if not isinstance(exc,RnaSeqExpressionError) and job['attempts']<MAX_ATTEMPTS: state='QUEUED'
+            if isinstance(exc,CancelledError) or cancel_event.is_set(): state='CANCELLED'
+            elif not isinstance(exc,RnaSeqExpressionError) and job['attempts']<MAX_ATTEMPTS: state='QUEUED'
         finally:
-            done.set(); thread.join()
+            done.set(); thread.join(); _CANCEL_EVENTS.pop(job['id'],None)
+        if state in ('SUCCEEDED','CANCELLED'):
+            _delete_prefix(prefix, payload.get('checksums', {}))
+        if state in ('SUCCEEDED','QC_REVIEW'):
+            from app.rnaseq.lifecycle import result_ttl_seconds
+            payload={**payload,'expires_at':time.time()+result_ttl_seconds()}
         from app.rnaseq.durable import read_progress
-        _rows(get_supabase().table(TABLE).update({'state':state,'result':result,'error':error,'updated':time.time(),
+        _rows(get_supabase().table(TABLE).update({'state':state,'result':result,'error':error,'payload':payload,'updated':time.time(),
               'lease':None,'progress':read_progress(progress)}).eq('id',job['id']).eq('lease',job['lease']).eq('state','RUNNING'))
+
+
+def sweep_expired(now: float | None = None, limit: int = 200) -> int:
+    """Delete expired queue inputs, result packages and queue rows.
+
+    Only rows with a recorded expiry are touched; legacy rows wait for the
+    migration backfill so a deploy never deletes pre-existing results.
+    Works pre-migration (payload expiry); row deletion falls back to a
+    CANCELLED tombstone when the delete grant/column is unavailable.
+    """
+    from app.rnaseq.lifecycle import is_expired
+    from app.rnaseq.expression import _safe_user_key
+    moment = now or time.time()
+    try:
+        rows = _rows(get_supabase().table(TABLE).select('*').order('created').limit(limit))
+    except Exception:
+        logger.warning('Expired RNA-seq sweep could not read the queue')
+        return 0
+    removed = 0
+    for row in rows:
+        if row.get('state') in ('QUEUED', 'RUNNING') or not is_expired(row, moment):
+            continue
+        user = row.get('user_id') or ''
+        _delete_prefix(_prefix(user, row['id']), (row.get('payload') or {}).get('checksums', {}))
+        run_id = (row.get('result') or {}).get('run_id')
+        if run_id and re.fullmatch(r'[0-9a-fA-F-]{36}', str(run_id)):
+            _delete_prefix(f'{_safe_user_key(user)}/{run_id}')
+        deleted = False
+        deleter = getattr(get_supabase().table(TABLE), 'delete', None)
+        if callable(deleter):
+            try:
+                _rows(deleter().eq('id', row['id']))
+                deleted = True
+            except Exception:
+                logger.warning('Expired queue row delete failed; writing tombstone')
+        if not deleted:
+            try:
+                _rows(get_supabase().table(TABLE).update(
+                    {'state': 'CANCELLED', 'result': None, 'error': 'Expired temporary result deleted',
+                     'lease': None, 'updated': moment}).eq('id', row['id']))
+            except Exception:
+                logger.warning('Expired queue tombstone update failed')
+        removed += 1
+    return removed

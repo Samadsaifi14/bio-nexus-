@@ -14,9 +14,7 @@ import {
 import { BackButton, PageHeader } from '@/components/ui';
 import { RnaSeqExpressionWorkspace } from '@/components/results/RnaSeqExpressionWorkspace';
 import RnaSeqWorkflow from './RnaSeqWorkflow';
-import NextflowRunnerPanel from './NextflowRunnerPanel';
 import FastqDemoPanel from './FastqDemoPanel';
-import RnaSeqProductionPanel from './RnaSeqProductionPanel';
 
 type InputMode = 'geo' | 'counts' | 'fastq' | 'samplesheet';
 
@@ -194,8 +192,21 @@ export default function NgsWorkspace() {
           <div className="data-card ngs-hub-card">
             <FastqDemoPanel />
           </div>
-          <NextflowRunnerPanel />
-          <RnaSeqProductionPanel />
+          <div className="data-card ngs-hub-card space-y-2">
+            <h3 className="text-sm font-semibold">What runs today, and what is gated</h3>
+            <p className="text-sm leading-6 text-text-secondary">
+              Proven end to end on the capped synthetic control: Nextflow DSL2
+              fastp → Salmon → tximport → DESeq2, all seven processes in the
+              trace, exit 0. Mode is <span className="font-mono">demo_only</span> —
+              the synthetic demo above runs free on this deployment.
+            </p>
+            <p className="text-sm leading-6 text-text-secondary">
+              Production user FASTQ uploads stay gated pending a budget-capped
+              compute decision, so no upload form is shown rather than a
+              disabled one. GEO accessions and raw count matrices run free
+              today in the tabs above.
+            </p>
+          </div>
         </section>
       )}
       {mode === 'samplesheet' && (
@@ -206,7 +217,14 @@ export default function NgsWorkspace() {
             matrix or a FASTQ sample sheet, you review every sample, its condition and covariates,
             and the statistical design formula before anything runs.
           </p>
-          <div className="overflow-x-auto rounded-lg border border-glass-border">
+          <ul className="space-y-3 sm:hidden">
+            <li className="rounded-lg border border-glass-border bg-surface-1 p-3"><p className="font-mono text-xs font-semibold">sample</p><p className="mt-1 text-xs leading-5 text-text-secondary">Biological sample identity — repeated lanes are not replicates</p><p className="mt-1 break-words font-mono text-[11px] text-text-muted">Example: GSM… / patient_01</p></li>
+            <li className="rounded-lg border border-glass-border bg-surface-1 p-3"><p className="font-mono text-xs font-semibold">condition</p><p className="mt-1 text-xs leading-5 text-text-secondary">Group being compared; reference vs test is explicit</p><p className="mt-1 break-words font-mono text-[11px] text-text-muted">Example: control / treated</p></li>
+            <li className="rounded-lg border border-glass-border bg-surface-1 p-3"><p className="font-mono text-xs font-semibold">covariates</p><p className="mt-1 text-xs leading-5 text-text-secondary">Recorded factors adjusted for, e.g. batch, cell line, stage</p><p className="mt-1 break-words font-mono text-[11px] text-text-muted">Example: ~batch + condition</p></li>
+            <li className="rounded-lg border border-glass-border bg-surface-1 p-3"><p className="font-mono text-xs font-semibold">fastq_1 / fastq_2</p><p className="mt-1 text-xs leading-5 text-text-secondary">Paired read files (FASTQ route only)</p><p className="mt-1 break-words font-mono text-[11px] text-text-muted">Example: sample_R1.fastq.gz</p></li>
+            <li className="rounded-lg border border-glass-border bg-surface-1 p-3"><p className="font-mono text-xs font-semibold">strandedness</p><p className="mt-1 text-xs leading-5 text-text-secondary">Library strandedness for quantification</p><p className="mt-1 break-words font-mono text-[11px] text-text-muted">Example: forward / reverse / unstranded</p></li>
+          </ul>
+          <div className="hidden overflow-x-auto rounded-lg sm:block border border-glass-border">
             <table className="w-full min-w-[560px] text-left text-xs">
               <thead>
                 <tr className="border-b border-glass-border bg-surface-1">

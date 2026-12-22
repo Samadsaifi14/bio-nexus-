@@ -32,14 +32,19 @@ export default function FastqDemoPanel() {
   const [run, setRun] = useState<Run | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [capError, setCapError] = useState('');
+  const [capAttempt, setCapAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
-    longApi.get<Capabilities>('/api/ngs/v2/rnaseq-fastq/capabilities')
+    setCapError('');
+    // 30 s client timeout: a cold backend surfaces as an error with retry,
+    // never as an endless "loading capabilities" state.
+    longApi.get<Capabilities>('/api/ngs/v2/rnaseq-fastq/capabilities', { timeout: 30_000 })
       .then(response => { if (active) setCapabilities(response.data); })
-      .catch(() => { if (active) setError('FASTQ capability check unavailable.'); });
+      .catch(() => { if (active) setCapError('FASTQ capability check did not complete (the backend may be waking up).'); });
     return () => { active = false; };
-  }, []);
+  }, [capAttempt]);
 
   useEffect(() => {
     if (!run || ['SUCCEEDED', 'FAILED', 'CANCELLED', 'EXPIRED'].includes(run.state)) return;
@@ -81,6 +86,19 @@ export default function FastqDemoPanel() {
           Salmon estimated counts with tximport length offsets.
         </p>
       </div>
+      {!capabilities && !capError && (
+        <div className="space-y-2" role="status" aria-label="Checking FASTQ demo availability">
+          <div className="h-3 w-2/3 animate-pulse rounded bg-surface-0" />
+          <div className="h-3 w-1/2 animate-pulse rounded bg-surface-0" />
+          <p className="text-xs text-text-muted">Checking demo availability…</p>
+        </div>
+      )}
+      {capError && !capabilities && (
+        <div className="flex flex-wrap items-center gap-3">
+          <p role="alert" className="text-sm text-warn">{capError}</p>
+          <button type="button" className="btn-secondary" onClick={() => setCapAttempt(n => n + 1)}>Retry check</button>
+        </div>
+      )}
       {capabilities && (
         <>
           <p className="text-xs leading-5 text-text-secondary">
@@ -99,8 +117,8 @@ export default function FastqDemoPanel() {
       )}
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={busy || !capabilities?.demo.available || Boolean(run && !['SUCCEEDED', 'FAILED', 'CANCELLED', 'EXPIRED'].includes(run.state))}
-          onClick={() => void startDemo()} className="btn-primary disabled:opacity-40">
-          {busy ? 'Submitting…' : 'Run synthetic FASTQ demo'}
+          onClick={() => void startDemo()} className="btn-primary whitespace-normal text-center leading-5 disabled:opacity-40">
+          {busy ? 'Submitting…' : !capabilities ? 'Checking demo availability…' : 'Run synthetic FASTQ demo'}
         </button>
         {run && ['SUBMITTED', 'RUNNING'].includes(run.state) && (
           <button type="button" onClick={() => void cancel()} className="btn-secondary">Cancel demo job</button>

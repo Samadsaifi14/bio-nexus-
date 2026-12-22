@@ -150,6 +150,15 @@ async def prepare_geo_analysis(selection: AutomaticSelection, request: Request):
         raise HTTPException(429, str(exc)) from exc
     try:
         prepared, _ = await _prepare_automatic(selection)
+        if prepared.get('status') == 'ready':
+            from app.rnaseq.lifecycle import max_samples
+            prepared['sample_cap'] = max_samples()
+            if prepared['samples'] > max_samples():
+                prepared['cap_warning'] = (
+                    f"{prepared['samples']} samples exceeds the {max_samples()}-sample hosted "
+                    'DESeq2 cap, so differential expression cannot run hosted for this study. '
+                    'You will see this before confirming — subset the study or use the '
+                    'advanced local/Nextflow route.')
         return prepared
     except GeoCountsError as exc:
         raise _bad_geo(exc) from exc
@@ -172,7 +181,7 @@ async def run_geo_analysis(selection: AutomaticSelection, user_id: str = Depends
         if prepared['samples'] > max_samples():
             raise GeoCountsError(
                 f"Free-tier cap: {prepared['samples']} samples exceeds the {max_samples()}-sample "
-                'limit for hosted DESeq2. Subset the study or use the advanced local/Nextflow route.')
+                'limit for hosted DESeq2 (shown at prepare stage). Subset the study or use the advanced local/Nextflow route.')
         if not selection.source_sha256 or not selection.source_record_sha256 or selection.source_sha256 != prepared['source_sha256'] or selection.source_record_sha256 != prepared['source_record_sha256']:
             raise GeoCountsError('The GEO source or sample information changed. Load the study again before running.')
         params = ExpressionParameters(organism=prepared['organism'], reference_level=prepared['reference_level'], test_level=prepared['test_level'],

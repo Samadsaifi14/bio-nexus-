@@ -20,7 +20,7 @@ type Prepared = {
   group_key?: string; reference_level?: string; test_level?: string;
   groups?: { name: string; samples: number }[]; covariates?: string[];
   design_formula?: string; design_warnings?: string[];
-  factors?: { key: string; levels: string[]; modelled: boolean; covariate?: string | null; reason?: string | null }[];
+  factors?: { key: string; levels: string[]; level_count?: number; kind?: string; summary?: string; modelled: boolean; covariate?: string | null; reason?: string | null }[]; sample_cap?: number; cap_warning?: string;
   sample_table?: { sample: string; title?: string; condition: string; characteristics: Record<string, string> }[];
   analysis_status?: string; count_matrix_issue?: string;
   raw_read_fallback?: {
@@ -33,7 +33,7 @@ type Prepared = {
   };
 };
 type Job = { state: string; error?: string; result?: unknown; progress?: { step: number; status: string }[]; can_cancel?: boolean; expires_at?: number | null; retention_notice?: string };
-const DEMO = { accession: 'GSE336901', filename: 'GSE336901_Fig3_FFPE_raw_counts_matrix_GEO.csv.gz' };
+const DEMO = { accession: 'GSE60450' };
 const STEPS = ['Inspect counts and library sizes', 'Build sample metadata', 'Construct DESeq2 object and design',
   'Pre-filter low-count genes', 'Normalize counts', 'PCA and sample-distance QC',
   'Fit, shrink and export differential genes', 'Volcano and MA plots', 'Expression heatmap', 'Functional enrichment'];
@@ -152,8 +152,8 @@ export default function RnaSeqWorkflow({ embedded = false }: { embedded?: boolea
     <PageHeader title="RNA-seq analysis" subtitle="Enter a GEO accession. BioNexus checks deposited counts and sample metadata; when a processed matrix is unavailable, it identifies a traceable raw-read recovery route." /></>}
     <section className="data-card p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><h2 className="text-sm font-semibold">GEO example · {DEMO.accession}</h2><p className="text-xs text-text-secondary">Ten FFPE samples with five sensitive and five resistant cases. The GEO record lists processed counts, but its Series download directory is currently unavailable; BioNexus checks ENA for the original reads instead.</p></div>
-        <button type="button" disabled={running} onClick={() => { setQuery(DEMO.accession); setResults([]); void run(DEMO.accession, undefined, undefined, true); }} className="btn-secondary disabled:opacity-40">Inspect live data availability</button>
+        <div className="min-w-0"><h2 className="text-sm font-semibold">Verified GEO example · {DEMO.accession}</h2><p className="text-xs leading-5 text-text-secondary">12 samples, verified live on this deployment. BioNexus retrieves the deposited raw counts, shows every sample for your group confirmation, and adjusts for developmental stage in the design (~developmental_stage + immunophenotype) instead of flattening it.</p></div>
+        <button type="button" disabled={running} onClick={() => { setQuery(DEMO.accession); setResults([]); void run(DEMO.accession, undefined, undefined, true); }} className="btn-secondary whitespace-normal text-center leading-5 disabled:opacity-40">Load verified example {DEMO.accession}</button>
       </div>
       <form onSubmit={submit} className="flex flex-wrap gap-3">
         <input aria-label="GEO accession or search terms" value={query} onChange={event => setQuery(event.target.value)} placeholder="GSE accession or RNA-seq study" className="min-w-0 flex-1 rounded-lg border border-glass-border bg-surface-1 px-3 py-3 text-sm" />
@@ -194,8 +194,27 @@ export default function RnaSeqWorkflow({ embedded = false }: { embedded?: boolea
           <p className="font-semibold">Confirm the sample groups before running</p>
           <p className="text-xs leading-5 text-text-secondary">These groups were suggested from GEO sample metadata ({prepared.group_key}), not chosen by you. Check them against the study design — this is where automation most easily goes wrong. Nothing runs until you confirm.</p>
           {prepared.design_formula && <p className="text-xs leading-5 text-text-secondary">Statistical design: <span className="font-mono">{prepared.design_formula}</span>{Boolean(prepared.covariates?.length) && <> — adjusting for {prepared.covariates?.join(', ')} so those recorded factors are not mistaken for the group effect</>}.</p>}
-          {prepared.factors?.filter(factor => !factor.modelled).map(factor => <p key={factor.key} role="status" className="text-xs leading-5 text-warn">Not modelled: {factor.key} ({factor.levels.join(', ')}) — {factor.reason}</p>)}
-          {Boolean(prepared.sample_table?.length) && <div className="max-h-64 overflow-auto rounded-lg border border-glass-border">
+          {Boolean(prepared.factors?.some(factor => !factor.modelled)) && <details className="rounded-lg border border-glass-border bg-surface-0 p-3">
+            <summary className="cursor-pointer text-xs font-semibold text-warn">Not modelled: {prepared.factors?.filter(factor => !factor.modelled).length} recorded factor(s) — tap for one-line reasons</summary>
+            <ul className="mt-2 space-y-2">
+              {prepared.factors?.filter(factor => !factor.modelled).map(factor => <li key={factor.key} className="text-xs leading-5 text-text-secondary">
+                <span className="font-semibold text-text-primary">{factor.key}</span> — {factor.summary ?? `${factor.level_count ?? factor.levels.length} levels`}. {factor.reason}
+                <details className="mt-0.5"><summary className="cursor-pointer text-text-muted">Show values</summary>
+                  <p className="mt-1 break-words font-mono text-[11px] text-text-muted">{factor.levels.join(', ')}{(factor.level_count ?? factor.levels.length) > factor.levels.length ? ` … (${factor.level_count} distinct values total)` : ''}</p>
+                </details>
+              </li>)}
+            </ul>
+          </details>}
+          {Boolean(prepared.sample_table?.length) && <>
+            <ul className="max-h-80 space-y-2 overflow-auto sm:hidden">
+              {prepared.sample_table?.map(row => <li key={row.sample} className="rounded-lg border border-glass-border bg-surface-0 p-3">
+                <p className="break-words font-mono text-xs font-semibold">{row.sample}</p>
+                {row.title ? <p className="mt-0.5 break-words text-xs text-text-muted">{row.title}</p> : null}
+                <p className="mt-1 text-xs"><span className="font-semibold">Group:</span> {row.condition}</p>
+                <p className="mt-1 break-words text-[11px] leading-4 text-text-secondary">{Object.entries(row.characteristics).map(([key, value]) => `${key}: ${value}`).join(' · ')}</p>
+              </li>)}
+            </ul>
+            <div className="hidden max-h-64 overflow-auto rounded-lg border border-glass-border sm:block">
             <table className="w-full text-left text-xs">
               <thead><tr className="border-b border-glass-border"><th className="px-2 py-1 font-semibold">Sample</th><th className="px-2 py-1 font-semibold">Group</th><th className="px-2 py-1 font-semibold">GEO characteristics</th></tr></thead>
               <tbody>{prepared.sample_table?.map(row => <tr key={row.sample} className="border-b border-glass-border/50 align-top">
@@ -204,9 +223,10 @@ export default function RnaSeqWorkflow({ embedded = false }: { embedded?: boolea
                 <td className="px-2 py-1 text-text-secondary">{Object.entries(row.characteristics).map(([key, value]) => `${key}: ${value}`).join(' · ')}</td>
               </tr>)}</tbody>
             </table>
-          </div>}
-          <p className="text-xs leading-5 text-text-muted">Free-tier limits: up to 100 samples, 2 concurrent jobs per account. Queued inputs are deleted after the run; the result package is temporary (24 h by default) and then deleted — download what you need. Research use only; not a clinical diagnosis.</p>
-          <button type="button" disabled={running} onClick={() => void confirmAndRun()} className="btn-primary disabled:opacity-40">Groups are correct — run differential expression</button>
+          </div></>}
+          {prepared.cap_warning && <p role="alert" className="rounded-lg border border-warn/40 p-3 text-xs leading-5 text-warn">{prepared.cap_warning}</p>}
+          <p className="text-xs leading-5 text-text-muted">Free-tier limits: up to {prepared.sample_cap ?? 200} samples, 2 concurrent jobs per account. Queued inputs are deleted after the run; the result package is temporary (24 h by default) and then deleted — download what you need. Research use only; not a clinical diagnosis.</p>
+          <button type="button" disabled={running || Boolean(prepared.cap_warning)} onClick={() => void confirmAndRun()} className="btn-primary whitespace-normal text-center leading-5 disabled:opacity-40">{prepared.cap_warning ? 'Hosted DESeq2 cap exceeded — see warning above' : 'Groups are correct — run differential expression'}</button>
           <button type="button" disabled={running} className="btn-secondary disabled:opacity-40" onClick={async () => {
             setLlmSuggestion('Asking the AI to suggest groups from sample descriptions…');
             try {

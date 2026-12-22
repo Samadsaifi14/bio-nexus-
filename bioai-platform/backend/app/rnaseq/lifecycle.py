@@ -58,7 +58,9 @@ def max_queue_depth() -> int:
 
 def max_samples() -> int:
     """Free-tier GEO/upload sample cap (DESeq2 on 2 vCPU / 16 GB)."""
-    return _env_int("BIONEXUS_RNASEQ_MAX_SAMPLES", 100, 4, 1000)
+    # 200 default: the 126-sample GSE157103 study completed hosted DESeq2 in
+    # ~5 min before this cap existed; per-object artifact caps bound storage.
+    return _env_int("BIONEXUS_RNASEQ_MAX_SAMPLES", 200, 4, 1000)
 
 
 def prepare_rate_limit() -> tuple[int, int]:

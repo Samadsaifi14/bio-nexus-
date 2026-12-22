@@ -125,7 +125,7 @@ Counts come from the queue itself, so quotas survive restarts.
 
 | Option | Cost shape | Fits | Notes / caps |
 |---|---|---|---|
-| **HF Space cpu-basic (current)** | Free | GEO DESeq2 ≤100 samples, Salmon-scale work | 2 vCPU/16 GB; no Docker-in-Docker |
+| **HF Space cpu-basic (current)** | Free | GEO DESeq2 ≤200 samples (raised 2026-12-23; 126-sample GSE157103 verified ~5 min; cap disclosed at prepare stage), Salmon-scale work | 2 vCPU/16 GB; no Docker-in-Docker |
 | Nextflow on the Space | Free | Demo/teaching pipelines | Docker executor impossible; workaround = "fat image" with all tools preinstalled + Nextflow **local executor**. CI demo path: run the same fat-image/local-executor pipeline on test data in GitHub Actions for verification only |
 | HF Jobs cpu-basic | ~$0.01/h | Burst DESeq2 / Salmon | Prepaid balance = natural budget cap; set cap before enabling |
 | HF Jobs cpu-upgrade | ~$0.03/h | Larger Salmon/Nextflow local-executor runs | Same prepaid cap; still no STAR-human memory class at low tiers |

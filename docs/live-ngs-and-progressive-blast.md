@@ -1,5 +1,7 @@
 # Live NGS example and early BLAST results
 
+> Superseded 2026-12-23: the hub's GEO example is now the verified GSE60450 (12 samples, multi-factor design shown at confirmation), and the FASTQ tab shows the demo_only Nextflow DSL2 synthetic demo with production user FASTQ gated. The GSE336901 notes below are the historical record of that earlier example.
+
 ## Delivered behavior
 
 - RNA-seq opens with GSE336901 preloaded. Run live example selects the published `GSE336901_Fig3_FFPE_raw_counts_matrix_GEO.csv.gz` supplement, checks current GEO metadata and input hashes, then requests a fresh durable full-analysis job.

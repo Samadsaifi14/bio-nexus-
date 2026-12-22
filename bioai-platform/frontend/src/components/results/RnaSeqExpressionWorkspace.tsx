@@ -155,7 +155,7 @@ export function RnaSeqExpressionWorkspace({ externalResult }: { externalResult?:
               <h3 className="mt-1 text-base font-semibold text-text-primary">Count matrix → reviewed QC → DESeq2 figures</h3>
               <p className="mt-1 text-xs leading-5 text-text-muted">Raw counts and sample metadata are processed by R/DESeq2. PCA and heatmaps are generated in R from the exact transformed matrices, then stored with the tables that produced them.</p>
             </div>
-            <CriticalButton onClick={runDemo} disabled={Boolean(running)} className="px-4 py-2 text-xs disabled:opacity-50">{running === 'demo' ? <CircleNotch className="animate-spin" /> : <Flask />} {running === 'demo' ? 'Running DESeq2…' : 'Run SALS DESeq2 demo'}</CriticalButton>
+            <CriticalButton onClick={runDemo} disabled={Boolean(running)} className="max-w-full whitespace-normal px-4 py-2 text-center text-xs leading-5 disabled:opacity-50">{running === 'demo' ? <CircleNotch className="animate-spin" /> : <Flask />} {running === 'demo' ? 'Running DESeq2…' : 'Run SALS DESeq2 demo'}</CriticalButton>
           </div>
           <div className="mt-4 rounded-lg border border-accent-cyan/20 bg-accent-cyan/5 p-3 text-[11px] leading-5 text-text-secondary"><ShieldCheck className="mr-2 inline h-4 w-4 text-accent-cyan" />The bundled demonstration is a deterministic every-100th-gene execution fixture from the user-supplied cerebellum count matrix. It preserves all 18 samples and their real counts, but it is not a substitute for full-study inference; upload the full matrix below to reproduce the complete practical. Healthy is the reference, SALS is the test level, and the practical pre-filter is ≥10 counts in ≥8 samples.</div>
         </div>

@@ -71,10 +71,22 @@ def _factor_table(characteristics, condition_values, chosen_key, modelled):
         levels = sorted(set(v for v in values if v), key=str.casefold)
         if len(levels) <= 1:
             continue  # constant in this matrix: cannot confound the contrast
-        entry = {'key': key, 'levels': levels,
-                 'counts': {level: values.count(level) for level in levels},
+        numeric = []
+        for v in values:
+            try: numeric.append(float(v.replace(',', '')))
+            except (ValueError, AttributeError): numeric = None; break
+        continuous = bool(numeric) and len(levels) > 10
+        entry = {'key': key, 'levels': levels[:50], 'level_count': len(levels),
+                 'kind': 'continuous' if continuous else 'categorical',
+                 'summary': (f'continuous, range {min(numeric):g}–{max(numeric):g}, {len(levels)} distinct values'
+                             if continuous else f'{len(levels)} levels'),
+                 'counts': {level: values.count(level) for level in levels[:50]},
                  'modelled': False, 'covariate': None, 'reason': None}
         factors.append(entry)
+        if continuous:
+            entry['reason'] = ('continuous variable; not auto-modelled as a categorical covariate '
+                               '(add it explicitly in an advanced design if needed)')
+            continue
         if TECHNICAL.search(key):
             entry['reason'] = 'technical variable; modelled separately as a batch covariate when complete'
             continue

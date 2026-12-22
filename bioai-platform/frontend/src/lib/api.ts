@@ -59,6 +59,87 @@ longApi.interceptors.request.use(async (config) => {
 });
 
 /**
+ * Ensure a Supabase session exists before an authenticated request.
+ *
+ * The AuthProvider creates the guest session asynchronously on page load, so a
+ * request fired immediately (e.g. clicking Run Docking) could go out with no
+ * token and fail with a bare 401. Awaiting this first closes that race.
+ * Concurrent callers share one in-flight sign-in so we don't mint several
+ * anonymous users.
+ */
+let guestSessionPromise: Promise<void> | null = null;
+
+export function ensureGuestSession(): Promise<void> {
+  if (!guestSessionPromise) {
+    guestSessionPromise = (async () => {
+      try {
+        const supabase = getSupabase();
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session) {
+          await supabase.auth.signInAnonymously();
+        }
+      } catch {
+        // Best-effort: the request itself will surface any auth failure.
+      } finally {
+        guestSessionPromise = null;
+      }
+    })();
+  }
+  return guestSessionPromise;
+}
+
+/** Extract the backend's `detail` message (and HTTP status) from an axios error. */
+export function apiError(err: unknown, fallback: string): Error & { status?: number } {
+  const response = (err as { response?: { status?: number; data?: { detail?: unknown } } })?.response;
+  const detail = response?.data?.detail;
+  let message = fallback;
+  if (typeof detail === 'string' && detail.trim()) {
+    message = detail;
+  } else if (Array.isArray(detail) && detail.length > 0) {
+    // FastAPI validation errors: [{ loc, msg, type }, ...]
+    const msgs = detail
+      .map((d) => (d && typeof d === 'object' && 'msg' in d ? String((d as { msg: unknown }).msg) : ''))
+      .filter(Boolean);
+    if (msgs.length > 0) message = msgs.join('; ');
+  } else if (err instanceof Error && err.message && !response) {
+    // Network-level failure (backend asleep/unreachable): keep the raw reason.
+    message = `${fallback} (${err.message})`;
+  }
+  const wrapped = new Error(message) as Error & { status?: number };
+  if (response?.status) wrapped.status = response.status;
+  return wrapped;
+}
+
+/**
+ * Run an authenticated request with a guaranteed guest session, retrying once
+ * on 401 after refreshing (or recreating) the session. Errors are rethrown
+ * with the backend `detail` as the message.
+ */
+async function withSessionRetry<T>(request: () => Promise<T>, fallback: string): Promise<T> {
+  await ensureGuestSession();
+  try {
+    return await request();
+  } catch (err) {
+    const status = (err as { response?: { status?: number } })?.response?.status;
+    if (status !== 401) throw apiError(err, fallback);
+    try {
+      const supabase = getSupabase();
+      const { data, error } = await supabase.auth.refreshSession();
+      if (error || !data.session) {
+        await supabase.auth.signInAnonymously();
+      }
+    } catch {
+      // Fall through to the retry; it will surface the real error.
+    }
+    try {
+      return await request();
+    } catch (retryErr) {
+      throw apiError(retryErr, fallback);
+    }
+  }
+}
+
+/**
  * Poll a background tool job until it reaches a terminal state.
  *
  * These endpoints used to be blocking calls, so a slow EBI/fpocket/CASTp run
@@ -785,18 +866,22 @@ export async function runDocking(
   pdbUrl?: string,
   gridCenter?: number[],
 ): Promise<{ job_id: string; status: string }> {
-  const res = await longApi.post('/api/docking/run', {
-    pdb_id: pdbId,
-    smiles,
-    pdb_url: pdbUrl || '',
-    ...(gridCenter && gridCenter.length === 3 ? { grid_center: gridCenter } : {}),
-  });
-  return res.data;
+  return withSessionRetry(async () => {
+    const res = await longApi.post('/api/docking/run', {
+      pdb_id: pdbId,
+      smiles,
+      pdb_url: pdbUrl || '',
+      ...(gridCenter && gridCenter.length === 3 ? { grid_center: gridCenter } : {}),
+    });
+    return res.data;
+  }, 'Failed to start docking');
 }
 
 export async function getDockingStatus(jobId: string): Promise<DockingResult> {
-  const res = await longApi.get(`/api/docking/status/${jobId}`);
-  return res.data;
+  return withSessionRetry(async () => {
+    const res = await longApi.get(`/api/docking/status/${jobId}`);
+    return res.data;
+  }, 'Failed to check docking status');
 }
 
 export function getDockingPdbUrl(jobId: string): string {

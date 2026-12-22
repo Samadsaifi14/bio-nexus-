@@ -254,7 +254,7 @@ Pipeline v2 jobs are **in-memory** (`_jobs` dict, daemon thread executor) with b
 { "jobs": [ { "id": "...", "tool": "blast", "status": "complete", "result": {...} } ] }
 ```
 
-**`GET /api/docking/status/{job_id}`** returns `{ job_id, status, result?: { poses, vina_log, vina_version, rmsd_*, interactions, from_cache }, error? }`.
+**`GET /api/docking/status/{job_id}`** returns `{ job_id, status, result?: { poses, vina_log, vina_version, rmsd_*, interactions, from_cache }, error? }`. A missing/foreign job returns `404` (lookup uses `maybe_single()`); `error` is a plain failure message — tracebacks stay in server logs. The docking page ensures a guest session before run/status calls, retries once on `401` after session refresh, surfaces the backend `detail` in error messages, and polls through transient failures with backoff (~2 min, "reconnecting…") instead of stopping on the first error.
 
 **`GET /api/sequencing/status/{job_id}`** returns `{ job_id, status, result?: { qc, alignment, variants, consensus_sequence, report, steps_completed }, error? }`.
 

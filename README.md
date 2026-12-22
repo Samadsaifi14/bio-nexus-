@@ -58,7 +58,7 @@ Paste sequence → press Run → read one page that explains everything.    (Bio
 ### Structure & drug discovery
 - **Structure viewer** — PDB retrieval + AlphaFold prediction, in-browser Mol* (PDBe) and 3Dmol.js rendering
 - **Structure analysis** — Ramachandran plot, secondary-structure assignment, Foldseek structure comparison
-- **Molecular docking** — self-hosted AutoDock Vina 1.2.7, full log (RMSD l.b./u.b.), RMSD table, run-config UI
+- **Molecular docking** — self-hosted AutoDock Vina 1.2.7, full log (RMSD l.b./u.b.), RMSD table, run-config UI; status polling tolerates transient backend outages (reconnecting with backoff for ~2 min instead of failing on the first blip), and job errors are plain messages, never tracebacks
 - **MD simulation** — Amber-style implicit solvent, verified force-field × solvent matrix (ff14SB/ff15ipq/ff19SB/amberfb15/CHARMM36 × OBC1/OBC2/GBN2), integrity startup probe
 - **ADMET** — RDKit descriptor computation with traffic-light property readout
 

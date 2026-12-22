@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { CircleNotch as LoaderCircle, TestTube as FlaskConical, CheckCircle, XCircle, Warning as AlertTriangle, Hexagon, FileText, Copy, Check, DownloadSimple, CaretDown as ChevronDown, CaretRight as ChevronRight, Target, X } from '@phosphor-icons/react';
 import { fadeUp } from '@/lib/animations';
@@ -186,6 +186,10 @@ export default function DockingPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [polling, setPolling] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
+  const pollFailuresRef = useRef(0);
+  const pollFirstFailureRef = useRef<number | null>(null);
+  const pollInFlightRef = useRef(false);
   const [gridCenter, setGridCenter] = useState<number[] | null>(null);
 
   useEffect(() => {
@@ -215,6 +219,9 @@ export default function DockingPage() {
     setError(null);
     setResult(null);
     setJobId(null);
+    setReconnecting(false);
+    pollFailuresRef.current = 0;
+    pollFirstFailureRef.current = null;
     try {
       const { job_id } = await runDocking(
         pdbId.trim().toUpperCase(),
@@ -252,24 +259,58 @@ export default function DockingPage() {
     }
   };
 
-  const poll = useCallback(async () => {
-    if (!jobId) return;
+  // Poll with tolerance for transient failures: the backend (free-tier Space)
+  // can blip or cold-start mid-run, and one failed status check must not kill
+  // the UI while the job keeps running server-side. Retry with backoff for up
+  // to ~2 minutes of consecutive failures, showing "reconnecting…"; stop only
+  // on a terminal job status, a 404 (job genuinely gone), or sustained failure.
+  const poll = useCallback(async (): Promise<number> => {
+    if (!jobId || pollInFlightRef.current) return 3000;
+    pollInFlightRef.current = true;
     try {
       const status = await getDockingStatus(jobId);
+      pollFailuresRef.current = 0;
+      pollFirstFailureRef.current = null;
+      setReconnecting(false);
       setResult(status);
       if (status.status === 'complete' || status.status === 'completed' || status.status === 'failed') {
         setPolling(false);
       }
-    } catch {
-      setPolling(false);
-      setError('Failed to check docking status');
+      return 3000;
+    } catch (err: unknown) {
+      const httpStatus = (err as { status?: number })?.status;
+      const errMsg = err instanceof Error ? err.message : 'Failed to check docking status';
+      if (httpStatus === 404) {
+        setReconnecting(false);
+        setPolling(false);
+        setError(errMsg);
+        return 3000;
+      }
+      if (pollFirstFailureRef.current === null) pollFirstFailureRef.current = Date.now();
+      pollFailuresRef.current += 1;
+      if (Date.now() - pollFirstFailureRef.current > 120_000) {
+        setReconnecting(false);
+        setPolling(false);
+        setError(`${errMsg}. The job may still be running on the server — keep the job ID below and check again shortly.`);
+        return 3000;
+      }
+      setReconnecting(true);
+      return Math.min(3000 * 2 ** pollFailuresRef.current, 15_000);
+    } finally {
+      pollInFlightRef.current = false;
     }
   }, [jobId]);
 
   useEffect(() => {
     if (!polling) return;
-    const interval = setInterval(poll, 3000);
-    return () => clearInterval(interval);
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = async () => {
+      const delay = await poll();
+      if (!cancelled) timer = setTimeout(tick, delay);
+    };
+    timer = setTimeout(tick, 3000);
+    return () => { cancelled = true; clearTimeout(timer); };
   }, [polling, poll]);
 
   useEffect(() => {
@@ -379,9 +420,13 @@ export default function DockingPage() {
         <CriticalButton onClick={startDocking} disabled={loading || (!pdbId.trim() && !pdbUrl.trim()) || !smiles.trim() || polling}
           className="w-full py-3 flex items-center justify-center gap-2 disabled:opacity-50">
           {loading ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <FlaskConical className="w-4 h-4" />}
-          {loading ? 'Starting...' : polling ? 'Running...' : 'Run Docking'}
+          {loading ? 'Starting...' : reconnecting ? 'Reconnecting…' : polling ? 'Running...' : 'Run Docking'}
         </CriticalButton>
       </motion.div>
+
+      {reconnecting && !error && (
+        <p className="text-sm text-text-muted mb-6">Reconnecting… the docking job keeps running on the server while we re-check its status.</p>
+      )}
 
       {error && (
         <motion.div variants={fadeUp} initial={{ y: 24 }} animate="show" className="glass-card p-4 mb-6 border border-error/30">
@@ -404,7 +449,7 @@ export default function DockingPage() {
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
                 {statusIcon()}
-                <span className="text-sm font-medium text-text-primary capitalize">{result.status}</span>
+                <span className="text-sm font-medium text-text-primary capitalize">{reconnecting ? 'Reconnecting…' : result.status}</span>
               </div>
               <span className="text-xs text-text-muted font-mono">{result.result?.pdb_id} + {result.result?.smiles?.slice(0, 20)}...</span>
             </div>

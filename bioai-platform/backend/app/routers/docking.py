@@ -63,6 +63,19 @@ def _prune_old(supabase, max_rows: int = 200):
         pass
 
 
+def _public_error(error: Optional[str]) -> Optional[str]:
+    """User-facing job error: the failure message only, never a traceback.
+
+    Older rows stored ``f"{exc}\\n\\n{traceback}"``; strip everything from the
+    traceback marker onward so those jobs also render cleanly. The full
+    traceback belongs in server logs (see _run_docking_sync).
+    """
+    if not error:
+        return error
+    cleaned = error.split("\n\nTraceback", 1)[0].split("\nTraceback", 1)[0].strip()
+    return cleaned[:500] or "Docking job failed"
+
+
 def _row_to_response(row: dict) -> dict:
     """Convert a Supabase row to the frontend DockingResult shape."""
     result = None
@@ -82,7 +95,7 @@ def _row_to_response(row: dict) -> dict:
         "job_id": row["id"],
         "status": row["status"],
         "result": result,
-        "error": row.get("error"),
+        "error": _public_error(row.get("error")),
     }
 
 
@@ -92,7 +105,7 @@ def _row_to_list_response(row: dict) -> dict:
         "job_id": row["id"],
         "status": row["status"],
         "result": None,
-        "error": row.get("error"),
+        "error": _public_error(row.get("error")),
     }
 
 
@@ -488,11 +501,12 @@ def _run_docking_sync(job_id: str, payload: dict):
         job_registry.propagate_patch("docking", job_id, {"status": "complete", "storage_url": storage_url})
 
     except Exception as exc:
-        import traceback
-        tb = traceback.format_exc()
+        # Full traceback goes to server logs only; the stored/returned error
+        # is the plain failure message (see _public_error).
+        logger.exception("Docking job %s failed", job_id)
         supabase.table(_TABLE).update({
             "status": "failed",
-            "error": f"{exc}\n\n{tb}"[:4000],
+            "error": str(exc)[:500] or type(exc).__name__,
         }).eq("id", job_id).execute()
         job_registry.propagate_patch("docking", job_id, {"status": "failed", "error": str(exc)})
     finally:
@@ -1137,8 +1151,8 @@ async def create_docking_job(request: Request, body: DockingJobCreate, user_id: 
 @router.get("/status/{job_id}", response_model=DockingJobResponse)
 async def get_docking_job(job_id: str, user_id: str = Depends(require_user_id)):
     supabase = get_client()
-    result = supabase.table(_TABLE).select("*").eq("id", job_id).eq("user_id", user_id).single().execute()
-    if not result.data:
+    result = supabase.table(_TABLE).select("*").eq("id", job_id).eq("user_id", user_id).maybe_single().execute()
+    if not result or not result.data:
         raise HTTPException(status_code=404, detail="Docking job not found")
     return DockingJobResponse(**_row_to_response(result.data))
 
@@ -1235,8 +1249,8 @@ async def recalculate_stored_docking_interactions(job_id: str, user_id: str = De
 @router.get("/result/{job_id}/pdb")
 async def get_docking_pdb(job_id: str, user_id: str = Depends(require_user_id)):
     supabase = get_client()
-    row = supabase.table(_TABLE).select("result_sdf,storage_url").eq("id", job_id).eq("user_id", user_id).single().execute()
-    if not row.data:
+    row = supabase.table(_TABLE).select("result_sdf,storage_url").eq("id", job_id).eq("user_id", user_id).maybe_single().execute()
+    if not row or not row.data:
         raise HTTPException(status_code=404, detail="Docking result not found")
 
     data = None
@@ -1260,8 +1274,8 @@ async def get_docking_pdb(job_id: str, user_id: str = Depends(require_user_id)):
 
 def _load_docking_result(job_id: str, user_id: str) -> dict:
     supabase = get_client()
-    row = supabase.table(_TABLE).select("result_sdf,storage_url").eq("id", job_id).eq("user_id", user_id).single().execute()
-    if not row.data:
+    row = supabase.table(_TABLE).select("result_sdf,storage_url").eq("id", job_id).eq("user_id", user_id).maybe_single().execute()
+    if not row or not row.data:
         raise HTTPException(status_code=404, detail="Docking result not found")
     data = None
     if row.data.get("storage_url"):

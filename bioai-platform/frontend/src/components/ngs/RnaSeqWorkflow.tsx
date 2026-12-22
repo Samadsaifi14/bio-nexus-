@@ -10,6 +10,7 @@ import RnaSeqProductionPanel from './RnaSeqProductionPanel';
 import FastqDemoPanel from './FastqDemoPanel';
 import DiseaseClassifierPanel from './DiseaseClassifierPanel';
 import ExplanationReportPanel from './ExplanationReportPanel';
+import BiologicalInterpretationPanel, { type ClassifierTopGene } from './BiologicalInterpretationPanel';
 
 type Series = { accession: string; title: string };
 type Prepared = {
@@ -67,6 +68,7 @@ export default function RnaSeqWorkflow({ embedded = false }: { embedded?: boolea
   const [liveDemo, setLiveDemo] = useState(false);
   const [llmSuggestion, setLlmSuggestion] = useState('');
   const [cancelling, setCancelling] = useState(false);
+  const [classifierTopGenes, setClassifierTopGenes] = useState<ClassifierTopGene[]>([]);
   const rawReadFallback = prepared?.raw_read_fallback;
 
   useEffect(() => {
@@ -246,6 +248,7 @@ export default function RnaSeqWorkflow({ embedded = false }: { embedded?: boolea
       selection={{ accession: selectedAccession, filename: prepared.filename, group_key: prepared.group_key, source_sha256: prepared.source_sha256, source_record_sha256: prepared.source_record_sha256 }}
       groups={prepared.groups}
       confirmed={groupsConfirmed}
+      onTopGenes={setClassifierTopGenes}
     />}
     {(busy || prepared?.status === 'ready' || jobId) && <section className="data-card space-y-4 p-5" aria-live="polite">
       <h2 className="font-semibold">Ten-step analysis</h2>
@@ -258,7 +261,11 @@ export default function RnaSeqWorkflow({ embedded = false }: { embedded?: boolea
         return <li key={label} className="flex gap-3 text-sm"><span className="font-mono text-accent-cyan">{String(index + 1).padStart(2, '0')}</span><div>{label}<p className="text-xs text-text-muted">{status}</p></div></li>;
       })}</ol>
       {jobId && <p className="break-all text-xs text-text-muted">Resume ID: {jobId}</p>}
-      {jobId && (job?.can_cancel || ['QUEUED', 'RUNNING'].includes(job?.state ?? '')) && <button type="button" disabled={cancelling} onClick={() => void cancelJob()} className="btn-secondary disabled:opacity-40">{cancelling ? 'Cancelling…' : job?.state === 'RUNNING' ? 'Cancel running analysis' : 'Cancel queued analysis'}</button>}
+      {jobId && !analysis && ['QUEUED', 'RUNNING'].includes(job?.state ?? '') && <button type="button" disabled={cancelling} onClick={() => void cancelJob()} className="btn-secondary disabled:opacity-40">{cancelling ? 'Cancelling…' : job?.state === 'RUNNING' ? 'Cancel running analysis' : 'Cancel queued analysis'}</button>}
+      {(analysis || job?.state === 'SUCCEEDED') && <div className="flex flex-wrap gap-3">
+        <button type="button" className="btn-primary" onClick={() => document.getElementById('expression-results')?.scrollIntoView({ behavior: 'smooth' })}>View results</button>
+        <button type="button" className="btn-secondary" onClick={() => document.getElementById('biological-interpretation')?.scrollIntoView({ behavior: 'smooth' })}>What this means biologically</button>
+      </div>}
       {job?.state === 'CANCELLING' && <p role="status" className="text-sm text-warn">Cancellation requested — the running R process is being stopped.</p>}
       {job?.state === 'EXPIRED' && <p role="status" className="text-sm text-warn">This temporary result has expired and was deleted. Re-run the study to regenerate it; GEO inputs are re-fetched by accession.</p>}
       {expiryText(job?.expires_at) && job?.state === 'SUCCEEDED' && <p role="status" className="text-xs leading-5 text-text-secondary">{expiryText(job?.expires_at)}</p>}
@@ -274,6 +281,7 @@ export default function RnaSeqWorkflow({ embedded = false }: { embedded?: boolea
       <button type="button" className="btn-primary" onClick={() => { const options = document.getElementById('rnaseq-enrichment-options') as HTMLDetailsElement | null; if (options) { options.open = true; options.scrollIntoView({ behavior: 'smooth' }); } }}>Open enrichment options</button>
     </section>}
     <div id="expression-results"><RnaSeqExpressionWorkspace externalResult={analysis} /></div>
+    {analysis && <div id="biological-interpretation"><BiologicalInterpretationPanel analysis={analysis} notModelled={prepared?.factors?.filter(f => !f.modelled).map(f => f.key)} classifierTopGenes={classifierTopGenes} /></div>}
     {analysis && <ExplanationReportPanel accession={selectedAccession || DEMO.accession} analysis={analysis} />}
     <details id="rnaseq-advanced" className="data-card p-5"><summary className="cursor-pointer text-sm">{embedded ? 'Resume a saved analysis' : 'Advanced: recover a saved analysis or process raw sequencing reads'}</summary>
       <form className="mt-4 flex flex-wrap gap-2" onSubmit={event => { event.preventDefault(); setAnalysis(null); setPrepared(null); setJob(null); setJobId(resume.trim()); }}><input aria-label="Saved RNA-seq job ID" value={resume} onChange={event => setResume(event.target.value)} placeholder="Saved job ID" className="scientific-select flex-1" /><button disabled={!resume.trim() || running} className="btn-primary disabled:opacity-40">Resume analysis</button></form>

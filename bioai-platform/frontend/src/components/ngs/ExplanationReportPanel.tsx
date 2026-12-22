@@ -103,11 +103,13 @@ export default function ExplanationReportPanel({ accession, analysis }: {
   }
 
   return <section className="data-card space-y-3 p-5">
-    <h2 className="font-semibold">AI explanation and report</h2>
+    <h2 className="font-semibold">Optional AI explanation and report</h2>
     <p className="text-sm text-text-secondary">
       The AI only interprets the computed DESeq2 and enrichment values. Its output is
       citation-validated on the server — invented genes, pathways or numbers are refused,
-      not shown. Weak-design flags and scope limits are always included.
+      not shown. Weak-design flags and scope limits are always included. The deterministic
+      biological interpretation above needs no AI and is always available; if no AI
+      provider is configured, that panel is the interpretation of record.
     </p>
     <div className="flex flex-wrap gap-3">
       <button type="button" disabled={state === 'running'} onClick={() => void explain()}
@@ -127,7 +129,7 @@ export default function ExplanationReportPanel({ accession, analysis }: {
         {explanation.model ? ` · model ${explanation.model}` : ''}.</p>
     </div>}
     {explanation && explanation.status !== 'ok' && <p role="status" className="text-sm text-warn">
-      {explanation.message ?? 'AI explanation unavailable. The computed statistics stand alone.'}
+      {explanation.message ?? 'AI explanation unavailable — use the deterministic biological interpretation above, which is generated from the same computed values.'}
     </p>}
     {(explanation?.payload?.weak_design_flags ?? []).map((flag, i) =>
       <p key={i} className="text-xs text-warn">Design flag: {flag}</p>)}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CircleNotch } from '@phosphor-icons/react';
 import { ensureGuestSession, longApi } from '@/lib/api';
 
@@ -57,10 +57,12 @@ export default function DiseaseClassifierPanel({
   selection,
   groups,
   confirmed,
+  onTopGenes,
 }: {
   selection: ClassifierSelection;
   groups?: { name: string; samples: number }[];
   confirmed: boolean;
+  onTopGenes?: (genes: { symbol: string; entrez?: string; importance: number }[]) => void;
 }) {
   const [state, setState] = useState<'idle' | 'running' | 'refused' | 'done' | 'error'>('idle');
   const [result, setResult] = useState<ClassifierResult | null>(null);
@@ -92,6 +94,15 @@ export default function DiseaseClassifierPanel({
   }
 
   const heldOut = result?.results?.held_out_test;
+  useEffect(() => {
+    const features = result?.results?.explanations?.global_permutation_importance?.features ?? [];
+    onTopGenes?.(features.slice(0, 10).map(f => ({
+      symbol: f.gene_symbol || f.feature,
+      entrez: /^\d+$/.test(f.feature) ? f.feature : undefined,
+      importance: f.importance_mean,
+    })));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result]);
   const topGenes = result?.results?.explanations?.global_permutation_importance?.features?.slice(0, 10) ?? [];
 
   return (

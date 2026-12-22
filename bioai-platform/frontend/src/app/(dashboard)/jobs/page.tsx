@@ -137,7 +137,7 @@ export default function JobsPage() {
       />
 
       {/* Filter tabs */}
-      <div className="flex items-center gap-1 p-1 glass-card w-fit rounded-xl">
+      <div className="flex max-w-full items-center gap-1 overflow-x-auto p-1 glass-card w-fit rounded-xl">
         {TABS.map(tab => (
           <button
             key={tab.key}

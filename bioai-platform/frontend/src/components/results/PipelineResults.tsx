@@ -199,7 +199,7 @@ export function PipelineResults({ jobId, steps: enabledSteps, onComplete }: Pipe
       {steps.includes("interpret") && data.steps?.interpret?.status === "complete" && data.steps.interpret.data?.interpretation && (
         <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="data-card p-4">
           <h3 className="text-sm font-semibold text-text-primary mb-2">AI Interpretation</h3>
-          <div className="prose prose-sm max-w-none text-text-secondary whitespace-pre-wrap font-mono text-sm leading-relaxed">
+          <div className="max-w-none text-text-secondary whitespace-pre-wrap font-mono text-sm leading-relaxed">
             {data.steps.interpret.data.interpretation}
           </div>
         </motion.div>

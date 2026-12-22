@@ -57,8 +57,8 @@ export default function HistoryPage() {
   return (
     <div className="max-w-4xl">
       <PageHeader title="Analysis history" />
-      <motion.div variants={fadeUp} initial={{ y: 24 }} animate="show" className="data-card overflow-hidden">
-        <table className="w-full text-sm">
+      <motion.div variants={fadeUp} initial={{ y: 24 }} animate="show" className="data-card overflow-x-auto">
+        <table className="w-full min-w-[560px] text-sm">
           <thead>
             <tr className="border-b border-glass-border bg-surface-1">
               <th className="px-4 py-3 text-left font-medium text-text-muted w-28">Job ID</th>

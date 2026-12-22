@@ -238,12 +238,12 @@ export default function SettingsPage() {
           </div>
           <div className="flex items-center justify-between p-3.5 rounded-xl bg-surface-0 border border-glass-border">
             <div>
-              <p className="text-sm font-medium text-text-primary">Void Dark</p>
-              <p className="text-xs text-text-muted mt-0.5">Designed for long research sessions — reduced eye strain</p>
+              <p className="text-sm font-medium text-text-primary">Sea-glass light</p>
+              <p className="text-xs text-text-muted mt-0.5">Calm paper-and-ink workspace designed for long research sessions</p>
             </div>
             <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-accent-cyan/10 text-accent-cyan font-medium">Active</span>
           </div>
-          <p className="text-xs text-text-muted mt-3">Additional themes will be available in a future update.</p>
+          <p className="text-xs text-text-muted mt-3">BioNexus uses one light theme across every workflow so figures and tables stay legible.</p>
         </motion.section>
 
         {/* ── API Access ── */}

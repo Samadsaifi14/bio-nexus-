@@ -3,7 +3,7 @@
    effects on data-heavy screens while keeping the existing theme tokens intact. */
 
 :root {
-  --scientific-radius: 8px;
+  --scientific-radius: var(--radius-card, 16px);
   --scientific-control-height: 40px;
   --scientific-rule: rgb(var(--glass-border) / var(--glass-border-a));
 }

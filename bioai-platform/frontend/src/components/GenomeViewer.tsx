@@ -400,7 +400,7 @@ export default function GenomeViewer({
             }
           }}
           placeholder="Locus (e.g. 1:1000-5000)"
-          className="px-3 py-1.5 text-xs rounded-lg bg-surface-1 border border-glass-border text-text-primary placeholder-text-muted font-mono flex-1 min-w-[180px]"
+          className="px-3 py-1.5 text-xs rounded-lg bg-surface-1 border border-glass-border text-text-primary placeholder:text-text-muted font-mono flex-1 min-w-[180px]"
         />
         <span className="text-xs text-text-muted font-mono">
           {reads.filter(r => !r.isUnmapped).length} reads · {viewStart.toLocaleString()}–{viewEnd.toLocaleString()} ({viewSize.toLocaleString()} bp)

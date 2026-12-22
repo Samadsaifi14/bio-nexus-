@@ -195,7 +195,7 @@ export default function StructurePrepPage() {
               onChange={(e) => { setSequence(e.target.value); setResult(null); setError(null); }}
               placeholder="Paste amino acid sequence (10–768 residues)"
               rows={4}
-              className="w-full bg-surface-0 border border-glass-border rounded-lg p-3 text-sm font-mono text-text-primary placeholder-text-muted focus:outline-none focus:border-accent-cyan/50 resize-none"
+              className="w-full bg-surface-0 border border-glass-border rounded-lg p-3 text-sm font-mono text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent-cyan/50 resize-none"
             />
             <div className="flex items-center justify-between mt-2">
               <span className={`text-xs ${cleanSeq.length > 768 ? 'text-error' : cleanSeq.length >= 10 ? 'text-accent-green' : 'text-text-muted'}`}>

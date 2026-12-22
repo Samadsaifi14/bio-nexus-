@@ -208,9 +208,12 @@ fixed seed; licence-clean, not biological data): exit 0 in ~52 s, all
 seven processes COMPLETED in `pipeline_info/trace.txt` (17 tasks), count
 matrix 240×6, DESeq2 recovered 30/30 planted up-regulated and 14/30
 planted down-regulated genes at padj<0.05 with 0 false positives.
-Evidence is committed under `workflows/rnaseq-fastq/evidence/` and CI
-(`.github/workflows/rnaseq-fastq-pipeline.yml`) re-executes it on changes
-(verification only — Actions is never a user-job backend).
+Evidence is committed under `workflows/rnaseq-fastq/evidence/`. A CI
+workflow definition that re-executes the demo on changes is prepared
+locally but could not be pushed (the GitHub App lacks workflows
+permission, HTTP 403); until Samad adds it, re-execution is by the demo
+endpoint / local run above. Actions would be verification only — never a
+user-job backend.
 
 API/orchestrator (`app/ngs/fastq_runner.py`, routes
 `/api/ngs/v2/rnaseq-fastq/*`): capabilities report tool availability and

@@ -11,10 +11,11 @@ import os
 import shutil
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Response
 from fastapi.responses import PlainTextResponse
 
 from app.routers.ngs_v2 import _DEMO_PROFILES, _write_demo_fastqs
+from app.services.http_cache import STATIC_CATALOG_HEADERS
 
 router = APIRouter(prefix="/api/ngs/v2/demos", tags=["ngs-v2-demos"])
 
@@ -32,8 +33,10 @@ def _generated(profile: str) -> tuple[list[str], dict, dict]:
 
 
 @router.get("/catalog")
-def demo_catalog():
+def demo_catalog(response: Response):
     """User-facing catalog with run purpose and downloadable-file links."""
+    # Deterministic synthetic demo catalog, identical for every caller.
+    response.headers.update(STATIC_CATALOG_HEADERS)
     rows = []
     purposes = {
         "wgs-truth-control": "Variant calling and expected-vs-observed functional control",

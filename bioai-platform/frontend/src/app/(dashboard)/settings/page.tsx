@@ -45,10 +45,12 @@ export default function SettingsPage() {
         const { data: { session } } = await supabase.auth.getSession();
         if (session?.access_token) api.defaults.headers.Authorization = `Bearer ${session.access_token}`;
 
-        const [profileRes, countRes, jobsRes] = await Promise.all([
+        // Profile + counts in parallel. The count endpoint now reports the
+        // exact all-time total, so the full job list is no longer
+        // downloaded just to count it (it was capped at 50 anyway).
+        const [profileRes, countRes] = await Promise.all([
           api.get('/api/profile'),
           api.get('/api/jobs/count'),
-          api.get('/api/jobs'),
         ]);
 
         if (profileRes.data && !profileRes.data.error) {
@@ -57,7 +59,7 @@ export default function SettingsPage() {
         }
         setJobsToday(countRes.data.count   || 0);
         setDailyLimit(countRes.data.limit  || 10);
-        setJobsTotal((jobsRes.data.jobs    || []).length);
+        setJobsTotal(countRes.data.total   || 0);
       } catch { /* guest users may 401 */ } finally { setLoading(false); }
     };
     fetchData();
@@ -290,11 +292,16 @@ export default function SettingsPage() {
                         <button
                           onClick={async () => {
                             if (!confirm('Revoke this API key? This cannot be undone.')) return;
+                            // Optimistic: remove now, restore on failure.
+                            const previousKeys = apiKeys;
+                            setApiKeys(prev => prev.filter(x => x.id !== k.id));
                             try {
                               await deleteApiKey(k.id);
-                              setApiKeys(prev => prev.filter(x => x.id !== k.id));
                               toast.success('API key revoked');
-                            } catch { toast.error('Failed to revoke key'); }
+                            } catch {
+                              setApiKeys(previousKeys);
+                              toast.error('Failed to revoke key. The key is still active.');
+                            }
                           }}
                           className="p-1.5 rounded-lg hover:bg-error/10 text-text-muted hover:text-error transition"
                         >

@@ -195,9 +195,14 @@ export async function getJobs(): Promise<JobStatus[]> {
   return res.data.jobs || [];
 }
 
-export async function getJobCount(): Promise<{ count: number; limit: number; remaining: number }> {
+export async function getJobCount(): Promise<{ count: number; limit: number; remaining: number; total: number }> {
   const res = await api.get('/api/jobs/count');
   return res.data;
+}
+
+/** Delete one of the caller's jobs (owner-scoped server-side). */
+export async function deleteJob(jobId: string): Promise<void> {
+  await api.delete(`/api/jobs/${jobId}`);
 }
 
 export async function getSharedResult(token: string): Promise<JobStatus> {
@@ -507,14 +512,28 @@ export async function scanMotifLibrary(
   return res.data;
 }
 
+// The motif pattern library is static catalog data (identical for every
+// user, changes only with a deploy). Cache it in memory for the session so
+// revisiting the motif page does not re-download it; the backend also sends
+// public Cache-Control headers for these two endpoints. Personal data
+// (jobs, results, profile) is never cached like this.
+const STATIC_CATALOG_TTL_MS = 60 * 60 * 1000;
+const staticCatalogCache = new Map<string, { at: number; value: unknown }>();
+
+async function fetchStaticCatalog<T>(key: string, path: string): Promise<T> {
+  const hit = staticCatalogCache.get(key);
+  if (hit && Date.now() - hit.at < STATIC_CATALOG_TTL_MS) return hit.value as T;
+  const res = await api.get(path);
+  staticCatalogCache.set(key, { at: Date.now(), value: res.data });
+  return res.data as T;
+}
+
 export async function fetchMotifPatterns(): Promise<MotifLibraryPattern[]> {
-  const res = await api.get('/api/seq-tools/motif-library/patterns');
-  return res.data;
+  return fetchStaticCatalog('motif-patterns', '/api/seq-tools/motif-library/patterns');
 }
 
 export async function fetchMotifCategories(): Promise<string[]> {
-  const res = await api.get('/api/seq-tools/motif-library/categories');
-  return res.data;
+  return fetchStaticCatalog('motif-categories', '/api/seq-tools/motif-library/categories');
 }
 
 export async function runDotPlot(payload: {

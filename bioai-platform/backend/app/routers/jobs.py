@@ -1,9 +1,10 @@
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Response
 from datetime import datetime, timezone
 
 from app.services.supabase import get_supabase
 from app.services.auth import require_user_id
 from app.models.responses import JobCountResponse, JobDeleteResponse
+from app.services.http_cache import PRIVATE_NO_STORE_HEADERS
 
 router = APIRouter()
 
@@ -32,27 +33,50 @@ def _owned_job_or_404(job_id: str, user_id: str, *, fields: str = "*, parent_job
 
 
 @router.get("/count", response_model=JobCountResponse)
-async def job_count(user_id: str = Depends(require_user_id)):
+async def job_count(response: Response, user_id: str = Depends(require_user_id)):
+    response.headers.update(PRIVATE_NO_STORE_HEADERS)
     supabase = get_supabase()
     today = datetime.now(timezone.utc).date().isoformat()
     result = (
         supabase.table("jobs")
-        .select("id", count="exact")
+        .select("id", count="exact", head=True)
         .eq("user_id", user_id)
         .gte("created_at", today)
         .execute()
     )
+    # Exact all-time total (head-only count, no rows transferred) so the
+    # settings page no longer downloads the job list just to count it —
+    # the old list was capped at 50 and under-reported heavier users.
+    total_result = (
+        supabase.table("jobs")
+        .select("id", count="exact", head=True)
+        .eq("user_id", user_id)
+        .execute()
+    )
     count = result.count or 0
-    return {"count": count, "limit": 10, "remaining": max(0, 10 - count)}
+    return {"count": count, "limit": 10, "remaining": max(0, 10 - count),
+            "total": total_result.count or 0}
+
+
+# List views (dashboard / jobs / history) render only these columns.
+# Selecting "*" also shipped context_json/result/storage_url/share_token for
+# up to 50 jobs on every page load; the full row stays available from
+# GET /api/jobs/{job_id}.
+_JOB_LIST_FIELDS = (
+    "id, tool, query_preview, status, pipeline_type, steps_completed, "
+    "progress_pct, current_step_label, created_at, completed_at, error, "
+    "parent_job_id"
+)
 
 
 @router.get("")
-async def list_jobs(user_id: str = Depends(require_user_id)):
+async def list_jobs(response: Response, user_id: str = Depends(require_user_id)):
+    response.headers.update(PRIVATE_NO_STORE_HEADERS)
     try:
         supabase = get_supabase()
         result = (
             supabase.table("jobs")
-            .select("*, parent_job_id")
+            .select(_JOB_LIST_FIELDS)
             .eq("user_id", user_id)
             .order("created_at", desc=True)
             .limit(50)

@@ -5,10 +5,11 @@ import os
 import re
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from app.services.auth import require_user_id
+from app.services.http_cache import STATIC_CATALOG_HEADERS
 from app.services.dataset_library import (
     dataset_lineage,
     get_dataset,
@@ -21,7 +22,11 @@ router = APIRouter(tags=["datasets"])
 
 
 @router.get("/api/datasets")
-async def datasets_list():
+async def datasets_list(response: Response):
+    # Bundled dataset catalog: identical for every caller, changes only
+    # with a deploy. (User-uploaded custom datasets are served elsewhere
+    # and are never given this header.)
+    response.headers.update(STATIC_CATALOG_HEADERS)
     datasets = list_datasets()
     return {"datasets": datasets, "count": len(datasets)}
 

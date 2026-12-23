@@ -34,7 +34,22 @@ async def get_job_graph(job_id: str, user_id: str = Depends(require_user_id)):
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
 
-    supabase = get_supabase()
+    # One batched, owner-scoped query for the light history fields replaces
+    # the old N+1 pattern (one query per ancestor, plus one for children).
+    # Ancestry and direct descendants are then resolved in memory. The cap
+    # matches the previous practical bound: a parent outside the caller's
+    # 1000 most recent jobs ends the walk, exactly as a missing parent did.
+    rows = (
+        get_supabase().table("jobs")
+        .select(_HISTORY_FIELDS)
+        .eq("user_id", user_id)
+        .order("created_at", desc=True)
+        .limit(1000)
+        .execute()
+    ).data or []
+    by_id = {row["id"]: row for row in rows if row.get("id")}
+    by_id.setdefault(job_id, job)
+
     ancestors: list[dict] = []
     current = job
     seen = {job_id}
@@ -43,21 +58,14 @@ async def get_job_graph(job_id: str, user_id: str = Depends(require_user_id)):
         if pid in seen:
             break
         seen.add(pid)
-        parent = fetch_owned_job(pid, user_id, _HISTORY_FIELDS)
+        parent = by_id.get(pid)
         if not parent:
             break
         ancestors.append(parent)
         current = parent
     ancestors.reverse()
 
-    desc_res = (
-        supabase.table("jobs")
-        .select(_HISTORY_FIELDS)
-        .eq("parent_job_id", job_id)
-        .eq("user_id", user_id)
-        .execute()
-    )
-    descendants = desc_res.data or []
+    descendants = [row for row in rows if row.get("parent_job_id") == job_id]
 
     nodes = ancestors + [job] + descendants
     edges = [

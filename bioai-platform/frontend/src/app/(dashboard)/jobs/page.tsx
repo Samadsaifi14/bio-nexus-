@@ -4,8 +4,9 @@ import { useEffect, useState, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
 import { fadeUp, stagger, cardHover } from '@/lib/animations';
-import { CircleNotch as LoaderCircle, Dna, FileText, Clock, CheckCircle, XCircle, Plus, CaretRight as ChevronRight } from '@phosphor-icons/react';
-import { getJobs } from '@/lib/api';
+import { CircleNotch as LoaderCircle, Dna, FileText, Clock, CheckCircle, XCircle, Plus, CaretRight as ChevronRight, Trash } from '@phosphor-icons/react';
+import { getJobs, deleteJob } from '@/lib/api';
+import toast from 'react-hot-toast';
 import { useAuth } from '@/contexts/auth';
 import type { JobStatus } from '@/types/pipeline';
 import { STEP_LABELS } from '@/types/pipeline';
@@ -57,6 +58,20 @@ export default function JobsPage() {
   useEffect(() => {
     if (!authLoading) void Promise.resolve().then(loadJobs);
   }, [authLoading, loadJobs]);
+
+  // Optimistic delete with rollback (see History page for the same pattern).
+  const handleDelete = useCallback(async (job: JobStatus) => {
+    if (!confirm('Delete this job from your history? This cannot be undone.')) return;
+    const previous = jobs;
+    setJobs((current) => current.filter((item) => item.id !== job.id));
+    try {
+      await deleteJob(job.id);
+      toast.success('Job deleted');
+    } catch {
+      setJobs(previous);
+      toast.error('Could not delete this job. It has been restored.');
+    }
+  }, [jobs]);
 
   const counts = useMemo(() => ({
     all:      jobs.length,
@@ -170,14 +185,14 @@ export default function JobsPage() {
             const Icon       = STATUS_ICONS[job.status] || Clock;
             const color      = STATUS_TEXT[job.status] || 'text-text-muted';
             const label      = toolLabel(job) || job.current_step_label || STEP_LABELS[job.status as keyof typeof STEP_LABELS] || job.status;
-            const query      = job.context_json?.query?.sequence || job.query_preview || '';
+            const query      = job.query_preview || '';
             const isComplete = job.status === 'complete';
             const isFailed   = job.status === 'failed';
             const isActive   = ACTIVE_STATUSES.includes(job.status);
 
             return (
-              <motion.div key={job.id} variants={fadeUp} whileHover={cardHover}>
-                <Link href={`/jobs/${job.id}`} className="flex items-center gap-4 data-card p-4 hover:bg-surface-2 transition group">
+              <motion.div key={job.id} variants={fadeUp} whileHover={cardHover} className="flex items-stretch gap-2">
+                <Link href={`/jobs/${job.id}`} className="flex flex-1 min-w-0 items-center gap-4 data-card p-4 hover:bg-surface-2 transition group">
                   <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
                     isComplete ? 'bg-accent-cyan/10' : isFailed ? 'bg-error/10' : 'bg-surface-1'
                   }`}>
@@ -208,6 +223,14 @@ export default function JobsPage() {
                     <ChevronRight className="w-4 h-4 text-text-muted group-hover:text-accent-cyan transition" />
                   </div>
                 </Link>
+                <button
+                  type="button"
+                  aria-label="Delete this job"
+                  onClick={() => void handleDelete(job)}
+                  className="shrink-0 rounded-xl border border-glass-border px-3 text-text-muted hover:bg-error/10 hover:text-error transition"
+                >
+                  <Trash className="w-4 h-4" />
+                </button>
               </motion.div>
             );
           })}

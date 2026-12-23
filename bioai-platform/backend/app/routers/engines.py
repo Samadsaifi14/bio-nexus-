@@ -7,11 +7,12 @@ checks) and export (JSON/CSV/SVG figure) for a canonical engine result.
 import logging
 import os
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 
 from app.config import settings
 from app.engines import ENGINES, get_engine
+from app.services.http_cache import STATIC_CATALOG_HEADERS
 from app.services.plugin_system import plugin_manager
 
 logger = logging.getLogger(__name__)
@@ -33,8 +34,10 @@ def _worker_configured() -> bool:
 
 
 @router.get("")
-async def list_engines():
+async def list_engines(response: Response):
     """Every registered engine: name, tool, databases, benchmark coverage."""
+    # Static registry metadata, identical for every caller.
+    response.headers.update(STATIC_CATALOG_HEADERS)
     return {"engines": [e.describe() for e in ENGINES.values()]}
 
 

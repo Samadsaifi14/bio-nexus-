@@ -15,6 +15,7 @@ class JobCountResponse(BaseModel):
     count: int
     limit: int
     remaining: int
+    total: int = 0
 
 
 class JobDeleteResponse(BaseModel):

@@ -153,6 +153,8 @@ export function StringDBViewer({ geneName, initialData }: { geneName: string; in
       <div className="data-card p-2 flex items-center justify-center bg-viewer min-h-[300px]">
         {!imgError ? (
           <img
+            loading="lazy"
+            decoding="async"
             src={stringDbUrl}
             alt={`STRING-DB network for ${geneName}`}
             className="w-full max-h-[400px] object-contain"

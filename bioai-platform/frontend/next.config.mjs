@@ -21,6 +21,20 @@ const nextConfig = {
           },
         ],
       },
+      {
+        // Rarely-changing scene assets (poster + GLB). Filenames are not
+        // content-hashed, so cache for a day and revalidate in the
+        // background instead of `immutable`. Pages and API responses keep
+        // their default/no-store behaviour — personal data is never given
+        // a public cache header here.
+        source: '/scenes/:path*',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'public, max-age=86400, stale-while-revalidate=604800',
+          },
+        ],
+      },
     ];
   },
   // Next.js 16.3 + Vercel's build adapter currently fails after a successful

@@ -82,59 +82,56 @@ export default function IGVBrowser({
 
         const tracks: any[] = [];
 
-        // Fetch reference FASTA as Blob URL
-        let refBlobUrl: string;
-        try {
-          refBlobUrl = await fetchBlobUrl(referenceUrl, 'reference FASTA');
-          blobUrlsRef.current.push(refBlobUrl);
-        } catch (e: any) {
-          throw new Error(`Reference genome fetch failed: ${e.message}`);
+        // Fetch every blob in parallel instead of one-after-another: the
+        // reference is required, alignment/variant tracks are optional and
+        // keep their previous fail-soft behaviour.
+        const [refResult, bamResult, baiResult, vcfResult] = await Promise.allSettled([
+          fetchBlobUrl(referenceUrl, 'reference FASTA'),
+          bamUrl && baiUrl ? fetchBlobUrl(bamUrl, 'BAM') : Promise.resolve(null),
+          bamUrl && baiUrl ? fetchBlobUrl(baiUrl, 'BAI') : Promise.resolve(null),
+          vcfUrl ? fetchBlobUrl(vcfUrl, 'VCF') : Promise.resolve(null),
+        ]);
+        if (refResult.status === 'rejected') {
+          throw new Error(`Reference genome fetch failed: ${refResult.reason?.message ?? refResult.reason}`);
+        }
+        const refBlobUrl = refResult.value;
+        blobUrlsRef.current.push(refBlobUrl);
+
+        // igv.js ONLY supports BAM for alignment tracks
+        if (bamResult.status === 'fulfilled' && baiResult.status === 'fulfilled'
+            && bamResult.value && baiResult.value) {
+          blobUrlsRef.current.push(bamResult.value, baiResult.value);
+          tracks.push({
+            name: 'Aligned Reads',
+            url: bamResult.value,
+            type: 'alignment',
+            format: 'bam',
+            indexURL: baiResult.value,
+            color: '#3b82f6',
+            height: 200,
+            displayMode: 'expanded',
+            indexed: true,
+          });
+        } else if (bamUrl && baiUrl) {
+          const failed = bamResult.status === 'rejected' ? bamResult : baiResult;
+          console.error('[IGV] BAM/BAI load failed:',
+            failed.status === 'rejected' ? failed.reason?.message : 'unknown');
         }
 
-        // Fetch BAM + BAI as Blob URLs (igv.js ONLY supports BAM for alignment tracks)
-        let hasAlignment = false;
-        if (bamUrl && baiUrl) {
-          try {
-            const bamBlob = await fetchBlobUrl(bamUrl, 'BAM');
-            const baiBlob = await fetchBlobUrl(baiUrl, 'BAI');
-            blobUrlsRef.current.push(bamBlob, baiBlob);
-
-            tracks.push({
-              name: 'Aligned Reads',
-              url: bamBlob,
-              type: 'alignment',
-              format: 'bam',
-              indexURL: baiBlob,
-              color: '#3b82f6',
-              height: 200,
-              displayMode: 'expanded',
-              indexed: true,
-            });
-            hasAlignment = true;
-          } catch (e: any) {
-            console.error('[IGV] BAM/BAI load failed:', e.message);
-          }
-        }
-
-        // Fetch VCF as Blob URL
-        if (vcfUrl) {
-          try {
-            const vcfBlob = await fetchBlobUrl(vcfUrl, 'VCF');
-            blobUrlsRef.current.push(vcfBlob);
-
-            tracks.push({
-              name: 'Variants',
-              url: vcfBlob,
-              format: 'vcf',
-              type: 'variant',
-              color: '#f59e0b',
-              height: 120,
-              displayMode: 'expanded',
-              indexed: false,
-            });
-          } catch (e: any) {
-            console.error('[IGV] VCF load failed:', e.message);
-          }
+        if (vcfResult.status === 'fulfilled' && vcfResult.value) {
+          blobUrlsRef.current.push(vcfResult.value);
+          tracks.push({
+            name: 'Variants',
+            url: vcfResult.value,
+            format: 'vcf',
+            type: 'variant',
+            color: '#f59e0b',
+            height: 120,
+            displayMode: 'expanded',
+            indexed: false,
+          });
+        } else if (vcfUrl && vcfResult.status === 'rejected') {
+          console.error('[IGV] VCF load failed:', vcfResult.reason?.message);
         }
 
         const browser = await window.igv.createBrowser(containerRef.current, {

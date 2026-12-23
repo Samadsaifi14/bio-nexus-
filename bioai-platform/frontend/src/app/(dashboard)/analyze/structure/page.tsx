@@ -9,7 +9,21 @@ import { fetchStructure, getStructureInventory, inspectPdbChainIntegrity } from 
 import { extractErrorMessage } from '@/lib/errors';
 import { useAuditTrail } from '@/hooks/useAuditTrail';
 import type { StructureResult, StructureChainInspection } from '@/lib/api';
-import { DockingViewer } from '@/components/DockingViewer';
+import dynamic from 'next/dynamic';
+
+// The 3D viewer (Mol*) is heavy and only renders after a result exists, so
+// it is code-split out of the initial page bundle and loaded on demand.
+const DockingViewer = dynamic(
+  () => import('@/components/DockingViewer').then((m) => m.DockingViewer),
+  {
+    ssr: false,
+    loading: () => (
+      <div role="status" aria-label="Loading 3D viewer" className="flex h-[480px] items-center justify-center rounded-xl border border-glass-border text-sm text-text-muted">
+        Loading 3D viewer…
+      </div>
+    ),
+  },
+);
 import { AIResultSummary } from '@/components/results/AIResultSummary';
 import { BackButton, PageHeader, CriticalButton, FlatInput } from '@/components/ui';
 import { consumeParam, getAnalysisHandoff, setPrefill } from '@/lib/cross-link';

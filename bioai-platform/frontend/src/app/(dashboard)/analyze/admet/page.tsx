@@ -9,7 +9,18 @@ import { computeADMET, searchCompounds, type ADMETResult } from "@/lib/api";
 import { downloadJson, downloadTsv } from "@/lib/export-utils";
 import { BackButton, PageHeader, CriticalButton, FlatInput } from "@/components/ui";
 import { AIResultSummary } from "@/components/results/AIResultSummary";
-import SwissADMEView from "@/components/admet/SwissADMEView";
+import dynamic from "next/dynamic";
+
+// SwissADME charts (recharts) render only after a result exists; keep them
+// out of the initial ADMET page bundle.
+const SwissADMEView = dynamic(() => import("@/components/admet/SwissADMEView"), {
+  ssr: false,
+  loading: () => (
+    <div role="status" aria-label="Loading SwissADME charts" className="flex min-h-[240px] items-center justify-center rounded-xl border border-glass-border text-sm text-text-muted">
+      Loading SwissADME charts…
+    </div>
+  ),
+});
 import ProToxView from "@/components/admet/ProToxView";
 import { consumeParam } from '@/lib/cross-link';
 

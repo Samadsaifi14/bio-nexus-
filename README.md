@@ -17,7 +17,7 @@ pinned: false
 
 Live: [bio-nexus-ebon.vercel.app](https://bio-nexus-ebon.vercel.app) · [bionexus-phi.vercel.app](https://bionexus-phi.vercel.app) · Backend API: `https://samad14-bio-nexus-api.hf.space`
 
-> Last verified against the live site and code: 16 December 2026.
+> Last verified against the live site and code: 23 December 2026.
 
 Start from a biological question, then choose from **25 methods** across Genomics, Sequence Biology, Structural Biology, Drug Discovery, and Systems Biology & Utilities. Each method opens a dedicated workspace with its own inputs, quality checks, provenance, and interpretation limits — measured values, model estimates, and AI interpretation are kept distinct.
 
@@ -217,6 +217,16 @@ menu, and horizontal overflow is clipped at the document level with wide
 tables/figures scrolling inside their own containers. Internal links are
 checked against the route tree; there is no phone number or public contact
 email on the site, so click-to-call/mailto do not apply yet.
+
+## Performance
+
+Batched queries (no per-ancestor N+1 in the history graph, summary-only job
+lists), composite user+date indexes (migration
+`supabase/migrations/20261223183000_performance_indexes.sql`, run once in the
+Supabase SQL Editor), public caching only for static catalogs (job data is
+`private, no-store`), lazy-loaded 3D viewer/charts/result images, and
+optimistic delete/API-key-revoke with rollback. Detail and measured bundle
+numbers: [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
 
 ## Contributing
 

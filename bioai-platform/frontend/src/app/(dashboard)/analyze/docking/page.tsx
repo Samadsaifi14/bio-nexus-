@@ -7,7 +7,21 @@ import { fadeUp } from '@/lib/animations';
 import { runDocking, getDockingStatus } from '@/lib/api';
 import type { DockingResult } from '@/lib/api';
 import { useAuditTrail } from '@/hooks/useAuditTrail';
-import { DockingViewer } from '@/components/DockingViewer';
+import dynamic from 'next/dynamic';
+
+// The 3D viewer (Mol*) is heavy and only renders after a result exists, so
+// it is code-split out of the initial page bundle and loaded on demand.
+const DockingViewer = dynamic(
+  () => import('@/components/DockingViewer').then((m) => m.DockingViewer),
+  {
+    ssr: false,
+    loading: () => (
+      <div role="status" aria-label="Loading 3D viewer" className="flex h-[480px] items-center justify-center rounded-xl border border-glass-border text-sm text-text-muted">
+        Loading 3D viewer…
+      </div>
+    ),
+  },
+);
 import { StructureExportMenu } from '@/components/StructureExportMenu';
 import { InteractionPanel } from '@/components/InteractionPanel';
 import { BackButton, CriticalButton, FlatInput, PageHeader, ResultsReadyBanner } from '@/components/ui';

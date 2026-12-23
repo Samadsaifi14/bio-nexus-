@@ -6,10 +6,11 @@ import logging
 from typing import Any, Literal
 
 import Bio
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from app.science.result import build_scientific_result
+from app.services.http_cache import STATIC_CATALOG_HEADERS
 from app.services import job_registry
 from app.services.auth import get_user_id
 from app.tools.sequence_utilities import (
@@ -274,12 +275,16 @@ async def scan_motif_library(req: LibraryScanRequest, user_id: str | None = Depe
 
 
 @router.get("/motif-library/patterns")
-async def list_motif_patterns_endpoint():
+async def list_motif_patterns_endpoint(response: Response):
+    # Static pattern library: identical for every caller, changes only with
+    # a code deploy, so browsers/CDNs may cache it (see http_cache).
+    response.headers.update(STATIC_CATALOG_HEADERS)
     return get_motif_patterns()
 
 
 @router.get("/motif-library/categories")
-async def list_motif_categories_endpoint():
+async def list_motif_categories_endpoint(response: Response):
+    response.headers.update(STATIC_CATALOG_HEADERS)
     return list_motif_categories()
 
 

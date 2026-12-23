@@ -217,7 +217,7 @@ export default function PathwayPage() {
                     className="w-full p-4 flex items-center justify-between hover:bg-surface-2 transition cursor-pointer text-left"
                   >
                     <div className="flex items-center gap-3">
-                      <img src={p.image_url} alt="" className="w-16 h-12 object-contain rounded border border-glass-border shrink-0" />
+                      <img loading="lazy" decoding="async" src={p.image_url} alt="" className="w-16 h-12 object-contain rounded border border-glass-border shrink-0" />
                       <div>
                         <p className="text-sm font-medium text-text-primary">{p.name}</p>
                         <p className="text-xs text-text-muted mt-0.5">{p.pathway_id} · {p.organism}</p>
@@ -241,7 +241,7 @@ export default function PathwayPage() {
                       className="overflow-hidden border-t border-glass-border"
                     >
                       <div className="p-4 flex justify-center">
-                        <img src={p.image_url} alt={p.name} className="max-w-full rounded border border-glass-border" />
+                        <img loading="lazy" decoding="async" src={p.image_url} alt={p.name} className="max-w-full rounded border border-glass-border" />
                       </div>
                     </motion.div>
                   )}

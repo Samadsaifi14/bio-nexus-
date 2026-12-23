@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { getJobs } from '@/lib/api';
+import { getJobs, deleteJob } from '@/lib/api';
+import toast from 'react-hot-toast';
 import type { JobStatus } from '@/types/pipeline';
 import { motion } from 'framer-motion';
 import { fadeUp, stagger } from '@/lib/animations';
-import { CircleNotch as LoaderCircle, FileText, Dna } from '@phosphor-icons/react';
+import { CircleNotch as LoaderCircle, FileText, Dna, Trash } from '@phosphor-icons/react';
 import { PageHeader } from '@/components/ui';
 import { STATUS_BADGE } from '@/lib/status-colors';
 import { toolLabel } from '@/lib/tool-labels';
@@ -16,6 +17,21 @@ export default function HistoryPage() {
   const [jobs, setJobs] = useState<JobStatus[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Optimistic delete: the row leaves the screen immediately; if the
+  // server rejects the delete, the row is restored and an error is shown.
+  const handleDelete = async (job: JobStatus) => {
+    if (!confirm('Delete this analysis from your history? This cannot be undone.')) return;
+    const previous = jobs;
+    setJobs((current) => current.filter((item) => item.id !== job.id));
+    try {
+      await deleteJob(job.id);
+      toast.success('Analysis deleted');
+    } catch {
+      setJobs(previous);
+      toast.error('Could not delete this analysis. It has been restored.');
+    }
+  };
 
   useEffect(() => {
     getJobs()
@@ -65,6 +81,7 @@ export default function HistoryPage() {
               <th className="px-4 py-3 text-left font-medium text-text-muted">Pipeline</th>
               <th className="px-4 py-3 text-left font-medium text-text-muted w-28">Status</th>
               <th className="px-4 py-3 text-left font-medium text-text-muted hidden sm:table-cell">Created</th>
+              <th className="px-4 py-3 w-12"><span className="sr-only">Delete</span></th>
             </tr>
           </thead>
           <motion.tbody variants={stagger} animate="show">
@@ -88,6 +105,16 @@ export default function HistoryPage() {
                 </td>
                 <td className="px-4 py-3 text-text-muted text-xs hidden sm:table-cell">
                   {new Date(job.created_at).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' })}
+                </td>
+                <td className="px-4 py-3">
+                  <button
+                    type="button"
+                    aria-label="Delete this analysis"
+                    onClick={(event) => { event.stopPropagation(); void handleDelete(job); }}
+                    className="p-1.5 rounded-lg text-text-muted hover:bg-error/10 hover:text-error transition"
+                  >
+                    <Trash className="w-4 h-4" />
+                  </button>
                 </td>
               </motion.tr>
             ))}

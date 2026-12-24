@@ -330,21 +330,32 @@ class TestFuzzPathways:
 # ============================================================================
 
 class TestFuzzAlignment:
+    # /api/alignment/run is multiple-sequence alignment: its contract is
+    # two or more FASTA records (a single raw sequence is a documented
+    # 400, covered by test_numeric_sequence/test_very_long_alignment).
+    # Upstreams are mocked unavailable by the autouse fixture, so a valid
+    # pair must complete through the labelled local fallback with 200.
     @pytest.mark.asyncio
     async def test_random_protein_alignment(self):
         async with AsyncClient(transport=transport, base_url="http://test") as ac:
             for _ in range(10):
-                seq = _rand_seq(random.randint(1, 200))
-                r = await ac.post("/api/alignment/run", json={"sequence": seq, "stype": "protein"})
-                assert r.status_code in (200, 422, 500, 502), f"seq_len={len(seq)} status={r.status_code}"
+                seq_a = _rand_seq(random.randint(10, 200))
+                seq_b = _rand_seq(random.randint(10, 200))
+                fasta = f">fuzz_a\n{seq_a}\n>fuzz_b\n{seq_b}\n"
+                r = await ac.post("/api/alignment/run", json={"sequence": fasta, "stype": "protein"})
+                assert r.status_code == 200, f"seq_len={len(seq_a)} status={r.status_code} body={r.text[:200]}"
+                assert r.json()["aln_fasta"]
 
     @pytest.mark.asyncio
     async def test_random_dna_alignment(self):
         async with AsyncClient(transport=transport, base_url="http://test") as ac:
             for _ in range(5):
-                seq = _rand_dna(random.randint(1, 200))
-                r = await ac.post("/api/alignment/run", json={"sequence": seq, "stype": "dna"})
-                assert r.status_code in (200, 422, 500, 502)
+                seq_a = _rand_dna(random.randint(10, 200))
+                seq_b = _rand_dna(random.randint(10, 200))
+                fasta = f">fuzz_a\n{seq_a}\n>fuzz_b\n{seq_b}\n"
+                r = await ac.post("/api/alignment/run", json={"sequence": fasta, "stype": "dna"})
+                assert r.status_code == 200, f"status={r.status_code} body={r.text[:200]}"
+                assert r.json()["aln_fasta"]
 
     @pytest.mark.asyncio
     async def test_empty_alignment(self):
@@ -355,15 +366,20 @@ class TestFuzzAlignment:
     @pytest.mark.asyncio
     async def test_numeric_sequence(self):
         async with AsyncClient(transport=transport, base_url="http://test") as ac:
-            r = await ac.post("/api/alignment/run", json={"sequence": "1234567890", "stype": "protein"})
-            assert r.status_code in (200, 422, 500, 502)
+            # Numeric residues are invalid for protein MSA: documented 400
+            # validation, before any provider call.
+            fasta = ">fuzz_a\n1234567890\n>fuzz_b\n1234567890\n"
+            r = await ac.post("/api/alignment/run", json={"sequence": fasta, "stype": "protein"})
+            assert r.status_code == 400
 
     @pytest.mark.asyncio
     async def test_very_long_alignment(self):
         async with AsyncClient(transport=transport, base_url="http://test") as ac:
+            # A single raw (non-FASTA) sequence is not an MSA input however
+            # long it is: rejected with 400 before any provider/fallback work.
             seq = _rand_seq(10000)
             r = await ac.post("/api/alignment/run", json={"sequence": seq, "stype": "protein"})
-            assert r.status_code in (200, 422, 500, 502, 408, 413)
+            assert r.status_code == 400
 
 
 # ============================================================================

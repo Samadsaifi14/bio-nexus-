@@ -71,8 +71,14 @@ def resolve_blast_params(
     # but never bypasses alphabet validation or permits incompatible programs.
     clean = "".join(str(sequence).upper().split()).replace("-", "").replace(".", "")
     protein_alphabet = set("ACDEFGHIKLMNPQRSTVWYUBZXOJ")
-    nucleotide_alphabet = set("ACGTRYSWKMBDHVN")
-    allowed = protein_alphabet if seq_type == "protein" else nucleotide_alphabet
+    # IUPAC nucleotide codes differ by molecule: DNA uses T, RNA uses U.
+    # A single shared alphabet without U rejected every genuine RNA query.
+    alphabets = {
+        "protein": protein_alphabet,
+        "dna": set("ACGTRYSWKMBDHVN"),
+        "rna": set("ACGURYSWKMBDHVN"),
+    }
+    allowed = alphabets[seq_type]
     if not clean or set(clean) - allowed:
         raise ValueError(f"Sequence contains characters incompatible with declared {seq_type} molecule type")
     if sequence_type and detected_type not in (seq_type, "unknown"):

@@ -37,7 +37,7 @@ def test_live_submission_never_silently_uses_blocking_fallback(monkeypatch):
         raise AssertionError("No study download or direct execution without a live worker")
     monkeypatch.setattr(geo_search, "_prepare_automatic", forbidden)
     with pytest.raises(HTTPException) as error:
-        asyncio.run(geo_search.run_geo_analysis(geo_search.AutomaticSelection(accession="GSE336901", require_durable=True), "alice"))
+        asyncio.run(geo_search.run_geo_analysis(geo_search.AutomaticSelection(accession="GSE336901", require_durable=True, groups_confirmed=True), "alice"))
     assert error.value.status_code == 503
     assert "worker heartbeat" in error.value.detail
 

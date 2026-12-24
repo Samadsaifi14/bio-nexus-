@@ -48,7 +48,7 @@ def test_multiple_models_remain_separate(monkeypatch):
     observed = []
     monkeypatch.setattr(
         module, "_compute_interactions",
-        lambda protein, ligand: observed.append(ligand) or {
+        lambda protein, ligand, ligand_smiles=None: observed.append(ligand) or {
             "hbonds": [], "hydrophobic": [], "pi_stacking": [], "salt_bridges": []
         },
     )
@@ -61,7 +61,7 @@ def test_multiple_models_remain_separate(monkeypatch):
 def test_single_pose_without_model_delimiters_is_supported(monkeypatch):
     monkeypatch.setattr(
         module, "_compute_interactions",
-        lambda protein, ligand: {"hbonds": [], "hydrophobic": [], "pi_stacking": [], "salt_bridges": []},
+        lambda protein, ligand, ligand_smiles=None: {"hbonds": [], "hydrophobic": [], "pi_stacking": [], "salt_bridges": []},
     )
     result = module._summarize_pose_interactions("protein", _atom("ATOM") + "\n")
     assert len(result) == 1
@@ -69,13 +69,20 @@ def test_single_pose_without_model_delimiters_is_supported(monkeypatch):
 
 
 def test_empty_models_are_not_reported_as_zero_contact_poses(monkeypatch):
+    observed = []
     monkeypatch.setattr(
         module, "_compute_interactions",
-        lambda *args: (_ for _ in ()).throw(AssertionError("chemistry must not run for an empty pose")),
+        lambda protein, ligand, ligand_smiles=None: observed.append(ligand) or {
+            "hbonds": [], "hydrophobic": [], "pi_stacking": [], "salt_bridges": []
+        },
     )
     pdbqt = "MODEL 1\nENDMDL\nMODEL 2\n" + _atom("ATOM") + "\nENDMDL\n"
     result = module._summarize_pose_interactions("protein", pdbqt)
     assert [row["model"] for row in result] == [2]
+    # Chemistry ran exactly once, for the non-empty pose only: the empty
+    # MODEL 1 must not be converted into a zero-contact result.
+    assert len(observed) == 1
+    assert observed[0].startswith("ATOM")
 
 
 

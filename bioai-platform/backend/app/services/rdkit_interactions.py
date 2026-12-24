@@ -15,6 +15,14 @@ from rdkit.Chem import AllChem, ChemicalFeatures
 from rdkit.Geometry import Point3D
 
 
+# Standard amino acids plus common modified residues that are part of the
+# protein chain even when a PDB file records them as HETATM.
+_AMINO_ACID_RESIDUES = {
+    "ALA", "ARG", "ASN", "ASP", "CYS", "GLN", "GLU", "GLY", "HIS", "ILE",
+    "LEU", "LYS", "MET", "PHE", "PRO", "SER", "THR", "TRP", "TYR", "VAL",
+    "MSE", "SEC", "PYL", "HYP", "SEP", "TPO", "PTR", "CSO", "KCX",
+}
+
 _THRESHOLDS = {
     "hbond_distance_angstrom": 3.5,
     "hbond_angle_degrees": 120.0,
@@ -89,7 +97,16 @@ def _nearby_protein_pdb(block: str, ligand, radius: float = 10.0) -> str:
     selected = set()
     residue_lines = {}
     for line in block.splitlines():
-        if not line.startswith("ATOM  ") or len(line) < 54:
+        if len(line) < 54:
+            continue
+        if line.startswith("HETATM") and line[17:20].strip() in _AMINO_ACID_RESIDUES:
+            # Standard/modified amino-acid residues are protein, not hetero
+            # compounds: some PDB files (and RDKit-written blocks) record
+            # them as HETATM (e.g. MSE). Normalize so downstream residue
+            # perception sees them; non-amino-acid HETATM stays excluded
+            # and is reported by _nearby_hetero_summary.
+            line = "ATOM  " + line[6:]
+        if not line.startswith("ATOM  "):
             continue
         key = (line[21:22], line[22:26], line[26:27], line[17:20])
         residue_lines.setdefault(key, []).append(line)
@@ -113,6 +130,8 @@ def _nearby_hetero_summary(block: str, ligand, radius: float = 10.0) -> list[dic
     for line in block.splitlines():
         if not line.startswith("HETATM") or len(line) < 54:
             continue
+        if line[17:20].strip() in _AMINO_ACID_RESIDUES:
+            continue  # included as protein by _nearby_protein_pdb, not excluded
         key = (line[17:20].strip(), line[21:22].strip(),
                line[22:26].strip(), line[26:27].strip())
         try:
@@ -369,6 +388,12 @@ def _ring_interactions(protein, ligand, protein_features, ligand_features):
 
 def calculate_interactions(protein_pdb: str, ligand_pdb: str, ligand_smiles: str) -> dict[str, Any]:
     """Return RDKit feature-based interaction evidence for one docked pose."""
+    if not protein_pdb or not any(
+        line.startswith(("ATOM  ", "HETATM")) for line in protein_pdb.splitlines()
+    ):
+        # Distinct from "no residues within radius": there is no protein at
+        # all, so a zero-contact result would be fabricated.
+        raise ValueError("protein structure contains no PDB atom records")
     factory = _feature_factory()
     ligand_raw = _ligand_with_template(ligand_pdb, ligand_smiles)
     nearby_protein = _nearby_protein_pdb(protein_pdb, ligand_raw, radius=10.0)

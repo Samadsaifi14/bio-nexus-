@@ -20,7 +20,7 @@ bioai-platform/frontend/
 │   │   │   ├── layout.tsx                # App shell: collapsible sidebar + header
 │   │   │   ├── dashboard/page.tsx        # Stats, quick-tools grid, recent jobs
 │   │   │   ├── analyze/page.tsx          # Operation hub (all tools listed)
-│   │   │   ├── analyze/{tool}/page.tsx   # 27 analyze route dirs; catalog lists 25 methods (see appflow.md)
+│   │   │   ├── analyze/{tool}/page.tsx   # 27 analyze route dirs; catalog lists 26 methods (see appflow.md)
 │   │   │   │   │                         #   tools uniprot
 │   │   │   ├── wizard/page.tsx           # 8-step guided pipeline wizard
 │   │   │   ├── jobs/page.tsx             # Job list with filter tabs

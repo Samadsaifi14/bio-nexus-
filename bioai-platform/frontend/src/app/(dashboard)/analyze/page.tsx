@@ -11,6 +11,7 @@ type Group = { title: string; description: string; items: Operation[] };
 const groups: Group[] = [
   { title: 'Genomics', description: 'Raw sequencing data to quality-controlled, traceable evidence.', items: [
     { id: 'ngs-v2', name: 'RNA-seq Analysis', description: 'GEO discovery, FASTQ quality control, reference alignment, raw counts and DESeq2 figures.', icon: Dna, badge: 'Flagship' },
+    { id: 'clinical-report', name: 'Somatic Variant Report', description: 'Panel VCF to clinical-style report: VEP annotation, CIViC evidence, AMP tiers, trials. Research use only.', icon: FlaskConical, badge: 'RUO' },
     { id: 'sequencing', name: 'Consensus Sequencing', description: 'Focused reference/consensus workflow for compact sequencing analyses and teaching datasets.', icon: Layers },
   ]},
   { title: 'Sequence Biology', description: 'Similarity, conservation, evolution, motifs and sequence-level interpretation.', items: [

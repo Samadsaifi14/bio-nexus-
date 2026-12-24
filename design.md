@@ -1,6 +1,6 @@
 # BioNexus — Research in motion
 
-> Last verified against the live site (bio-nexus-ebon.vercel.app) and code: 16 December 2026. The live landing page leads with “Sequence. Structure. Understanding.” and “Biology, in perspective.”, then question-led method discovery; the catalog at `/analyze` offers 25 methods across Genomics, Sequence Biology, Structural Biology, Drug Discovery, and Systems Biology & Utilities.
+> Last verified against the live site (bio-nexus-ebon.vercel.app) and code: 16 December 2026. The live landing page leads with “Sequence. Structure. Understanding.” and “Biology, in perspective.”, then question-led method discovery; the catalog at `/analyze` offers 26 methods across Genomics, Sequence Biology, Structural Biology, Drug Discovery, and Systems Biology & Utilities.
 
 BioNexus is a scientific workspace for moving from a biological question to inspectable evidence. Its visual language is calm, tactile and precise. The landing page invites exploration; the app shell, method catalog and dashboard help researchers resume work, choose a method and read its status.
 

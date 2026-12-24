@@ -9,7 +9,7 @@
 ## 2. Sitemap (Current)
 /                    Landing (editorial, question-led: "Sequence. Structure. Understanding.")
 
-/analyze             Method catalog — 25 methods, filterable by field, with search
+/analyze             Method catalog — 26 methods, filterable by field, with search
 
 /analyze/[tool]      Individual methods incl. blast, alignment, pairwise, compare, docking,
                      domains, dotplot, function, interactions, md, md-v2, motif, ngs,
@@ -41,7 +41,7 @@
 - CTAs enter the research workspace, find a workflow, explore methods, or open NGS analysis. No login wall on the landing page.
 
 ### 3.2 Wizard Step 1 — Choose Operation (`/analyze`)
-- Filterable/searchable catalog of **25 methods** grouped by Genomics, Sequence Biology, Structural Biology, Drug Discovery, and Systems Biology & Utilities, each with input, inspectable output, and interpretation boundary.
+- Filterable/searchable catalog of **26 methods** grouped by Genomics, Sequence Biology, Structural Biology, Drug Discovery, and Systems Biology & Utilities, each with input, inspectable output, and interpretation boundary.
 - State: `selectedOperation: 'blast' | 'pairwise' | ... | null`
 
 ### 3.3 Wizard Step 2 — Provide Input (`/analyze/blast`)

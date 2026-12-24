@@ -17,9 +17,9 @@ pinned: false
 
 Live: [bio-nexus-ebon.vercel.app](https://bio-nexus-ebon.vercel.app) · [bionexus-phi.vercel.app](https://bionexus-phi.vercel.app) · Backend API: `https://samad14-bio-nexus-api.hf.space`
 
-> Last verified against the live site and code: 23 December 2026.
+> Last verified against the live site and code: 24 December 2026.
 
-Start from a biological question, then choose from **25 methods** across Genomics, Sequence Biology, Structural Biology, Drug Discovery, and Systems Biology & Utilities. Each method opens a dedicated workspace with its own inputs, quality checks, provenance, and interpretation limits — measured values, model estimates, and AI interpretation are kept distinct.
+Start from a biological question, then choose from **26 methods** across Genomics, Sequence Biology, Structural Biology, Drug Discovery, and Systems Biology & Utilities. Each method opens a dedicated workspace with its own inputs, quality checks, provenance, and interpretation limits — measured values, model estimates, and AI interpretation are kept distinct.
 
 ```
 NCBI → paste sequence → BLAST → confusing output → copy accession →      (the old way)
@@ -48,6 +48,9 @@ Paste sequence → press Run → read one page that explains everything.    (Bio
 - **Pairwise alignment** — global & local (Needleman-Wunsch / Smith-Waterman), standalone tool or "Align pair" from any BLAST hit
 - **MSA** — ClustalOmega, MUSCLE, Kalign, MAFFT, T-Coffee with method selector and color-coded viewer
 - **Primer design** — Primer3 with configurable product size, Tm, GC content
+
+### Somatic variant report (research use only)
+- **Somatic Variant Report** (`/analyze/clinical-report`) — targeted-panel VCF → clinical-style report: Ensembl VEP annotation (HGVS, exon, consequence), CIViC somatic evidence, AMP-ASCO-CAP-style tier rule engine with fired rules shown, therapy evidence and recruiting-trial tables, HTML/JSON export. **Research use only — not for clinical decisions**; roadmap to clinical grade in `docs/CLINICAL_NGS_ROADMAP.md`. VCF processed in-request, never stored.
 
 ### Evolution & annotation
 - **Phylogenetic tree** — NJ / UPGMA / ML methods, bootstrap colour scale, rectangular/circular layouts, SVG/PNG/Newick export

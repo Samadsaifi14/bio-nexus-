@@ -27,10 +27,17 @@ executor (§7) — never STAR on the free Space.
 ```
 prepare (public, rate-limited)
   -> choose_matrix | choose_comparison | no_counts | unsupported_assay | raw_reads_available | ready
-     (unsupported_assay: the Series exists on GEO but its recorded assay is not RNA-seq —
-      e.g. GSE28, a 2002 yeast microarray study; prepare returns the study title, assay,
-      sample count, organism, GEO link and alternatives as a finding, never a bare error,
-      and DESeq2 is never applied to microarray intensities)
+     | invalid_accession | not_found | no_clear_comparison | upstream_timeout | upstream_error
+     (every prepare outcome is a structured finding, never a bare error: unsupported_assay =
+      the Series exists but its assay is not RNA-seq, e.g. GSE28 microarray; no_clear_comparison =
+      counts retrieved but GEO metadata describes no single replicated two-group comparison, so
+      no groups are guessed; not_found/invalid_accession name the problem; upstream_timeout =
+      the ~50 s prepare deadline elapsed at NCBI, retryable. Input is normalised — whitespace,
+      lowercase and pasted NCBI GEO URLs (acc=GSE…) are accepted. Series metadata is cached
+      ~15 min and prepared results ~10 min in-process, so repeat searches are instant; the
+      200-sample cap warning is shown on choose_matrix/choose_comparison as well as ready.
+      The UI shows elapsed retrieval progress and renders every status as an informative
+      card with alternatives, Retry where retryable, and the NCBI GEO link.)
 ready --user confirms groups/design--> QUEUED --claim(lease)--> RUNNING
 QUEUED/QC_REVIEW --cancel--> CANCELLED        (queued inputs deleted)
 RUNNING --cancel flag + R process-group kill--> CANCELLING -> CANCELLED

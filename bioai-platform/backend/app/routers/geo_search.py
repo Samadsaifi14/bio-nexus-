@@ -1,8 +1,11 @@
 """GEO Series discovery and validated raw-count import for DESeq2."""
 from __future__ import annotations
 
+import asyncio
+import copy
 import re
 import csv
+import time
 import tempfile
 from pathlib import Path
 
@@ -15,7 +18,9 @@ from starlette.responses import Response
 from app.rnaseq.expression import ExpressionParameters, RnaSeqExpressionError, execute_expression_analysis, expression_readiness
 from app.rnaseq.input_contract import CountOrigin
 from app.rnaseq import durable
-from app.rnaseq.geo_counts import GeoCountsError, fetch_ena_read_runs, fetch_matrix, fetch_series
+from app.rnaseq.geo_counts import (GeoCountsError, GeoInvalidAccessionError, GeoNotFoundError,
+    GeoUpstreamTimeoutError, fetch_ena_read_runs, fetch_matrix, fetch_series, normalize_accession)
+from app.rnaseq.geo_automatic import GeoNoClearComparisonError
 from app.rnaseq.geo_automatic import prepare
 from app.rnaseq.geo_recovery import recovery_bundle
 from app.rnaseq.study_scope import classify_rnaseq_study_scope
@@ -75,9 +80,24 @@ class AutomaticSelection(BaseModel):
 def _geo_url(accession: str) -> str:
     return f'https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc={accession}'
 
+PREPARE_DEADLINE_SECONDS = 50.0
+_PREPARED_CACHE: dict[tuple, tuple[float, dict, object]] = {}
+_PREPARED_CACHE_TTL = 600.0
 
-async def _prepare_automatic(selection: AutomaticSelection):
-    async with httpx.AsyncClient(timeout=45) as client:
+def _finding(status, accession, message, alternatives=None, **extra):
+    return {'status': status, 'accession': accession, 'message': message,
+            'analysis_status': 'NOT_EVALUATED',
+            'geo_url': _geo_url(accession) if accession and re.fullmatch(r'GSE\d+', accession) else None,
+            'alternatives': alternatives or [
+                'Check the accession and try again.',
+                'Upload a raw count matrix in the Counts tab instead.',
+                'Open the study on NCBI GEO to inspect it.'],
+            'retryable': status in {'upstream_timeout', 'upstream_error'},
+            **extra}
+
+
+async def _prepare_automatic_inner(selection: AutomaticSelection):
+    async with httpx.AsyncClient(timeout=20) as client:
         series = await fetch_series(client, selection.accession)
         if series.get('workflow_issue'):
             # A real GEO Series whose assay is not RNA-seq (e.g. GSE28, a
@@ -172,8 +192,56 @@ async def _prepare_automatic(selection: AutomaticSelection):
                     f'{matrix_error} ENA raw-read recovery also failed: ' + ' | '.join(fallback_errors)
                 ) from matrix_error
             raise
-    result = prepare(series, matrix, filename, source, selection.group_key)
-    return {**result, 'filename': filename, 'title': series['title']}, matrix
+    try:
+        result = prepare(series, matrix, filename, source, selection.group_key)
+    except GeoNoClearComparisonError as exc:
+        return _finding(
+            'no_clear_comparison', series['accession'],
+            f"{series['accession']} was found on NCBI GEO and a deposited raw count matrix was retrieved, "
+            'but GEO metadata does not describe one clear replicated two-group comparison, so no groups '
+            'were guessed and no analysis was run. ' + str(exc),
+            alternatives=[
+                'Inspect the sample characteristics on NCBI GEO and choose the comparison yourself in advanced analysis.',
+                'Download the count matrix and upload it in the Counts tab with your own sample sheet.',
+                'Open the study on NCBI GEO to inspect its samples and deposited files.'],
+            title=series['title'], filename=filename,
+            samples=len(series.get('samples') or []),
+            organisms=series.get('organisms') or [],
+            assay='; '.join(series.get('experiment_types') or []) or None,
+            files=[f for f in series['files'] if f.get('scope', 'series') == 'series'],
+        ), None
+    return {**result, 'filename': filename, 'title': series['title'],
+            'samples': result.get('samples', len(series.get('samples') or [])),
+            'organisms': series.get('organisms') or [],
+            'assay': '; '.join(series.get('experiment_types') or []) or None,
+            'geo_url': _geo_url(series['accession'])}, matrix
+
+
+async def _prepare_automatic(selection: AutomaticSelection):
+    normalized = normalize_accession(selection.accession)
+    if not normalized:
+        raise GeoInvalidAccessionError(
+            'That does not look like a GEO Series accession. Enter e.g. GSE60450, '
+            'or paste the NCBI GEO study URL.')
+    selection = selection.model_copy(update={'accession': normalized})
+    key = (normalized, selection.filename, selection.group_key)
+    cached = _PREPARED_CACHE.get(key)
+    if cached and cached[0] > time.monotonic():
+        return copy.deepcopy(cached[1]), cached[2]
+    try:
+        prepared, matrix = await asyncio.wait_for(
+            _prepare_automatic_inner(selection), timeout=PREPARE_DEADLINE_SECONDS)
+    except (asyncio.TimeoutError, TimeoutError) as exc:
+        raise GeoUpstreamTimeoutError(
+            f'NCBI GEO did not finish returning {normalized} within '
+            f'{int(PREPARE_DEADLINE_SECONDS)} seconds. Large studies can be slow at NCBI; '
+            'nothing was analysed. Please retry — repeat searches are cached.') from exc
+    if prepared.get('status') not in {'upstream_timeout'}:
+        if len(_PREPARED_CACHE) >= 4:
+            _PREPARED_CACHE.pop(min(_PREPARED_CACHE, key=lambda k: _PREPARED_CACHE[k][0]), None)
+        _PREPARED_CACHE[key] = (time.monotonic() + _PREPARED_CACHE_TTL,
+                                copy.deepcopy(prepared), matrix)
+    return prepared, matrix
 
 
 @router.post('/prepare')
@@ -189,18 +257,22 @@ async def prepare_geo_analysis(selection: AutomaticSelection, request: Request):
         raise HTTPException(429, str(exc)) from exc
     try:
         prepared, _ = await _prepare_automatic(selection)
-        if prepared.get('status') == 'ready':
-            from app.rnaseq.lifecycle import max_samples
-            prepared['sample_cap'] = max_samples()
-            if prepared['samples'] > max_samples():
-                prepared['cap_warning'] = (
-                    f"{prepared['samples']} samples exceeds the {max_samples()}-sample hosted "
-                    'DESeq2 cap, so differential expression cannot run hosted for this study. '
-                    'You will see this before confirming — subset the study or use the '
-                    'advanced local/Nextflow route.')
-        return prepared
     except GeoCountsError as exc:
-        raise _bad_geo(exc) from exc
+        accession = normalize_accession(selection.accession)
+        status = getattr(exc, 'kind', 'geo_error')
+        if status == 'geo_error':
+            status = 'upstream_error'
+        return _finding(status, accession or selection.accession.strip()[:80], str(exc))
+    if isinstance(prepared.get('samples'), int):
+        from app.rnaseq.lifecycle import max_samples
+        prepared['sample_cap'] = max_samples()
+        if prepared['samples'] > max_samples():
+            prepared['cap_warning'] = (
+                f"{prepared['samples']} samples exceeds the {max_samples()}-sample hosted "
+                'DESeq2 cap, so differential expression cannot run hosted for this study. '
+                'You will see this before confirming — subset the study or use the '
+                'advanced local/Nextflow route.')
+    return prepared
 
 
 @router.post('/run')

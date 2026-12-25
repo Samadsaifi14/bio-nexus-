@@ -2,6 +2,9 @@
 import re
 from .geo_counts import GeoCountsError
 
+class GeoNoClearComparisonError(GeoCountsError):
+    kind = 'no_clear_comparison'
+
 GROUP_KEYS = ('condition', 'disease state', 'disease', 'diagnosis', 'treatment', 'group', 'genotype', 'phenotype')
 UNIT_KEYS = ('experimental unit', 'biological unit', 'subject id', 'subject_id', 'subject', 'patient id', 'patient_id', 'patient', 'donor id', 'donor_id', 'donor', 'animal id', 'animal', 'individual id')
 TECHNICAL = re.compile(r'(^|[ _-])(batch|run|lane|plate|operator|site|processing[ _-]?day|extraction[ _-]?batch|kit[ _-]?lot|flow[ _-]?cell)([ _-]|$)', re.I)
@@ -189,7 +192,7 @@ def prepare(series, matrix, filename, source_url, group_key=None):
         if len(levels) == 2 and all(values) and min(values.count(v) for v in levels) >= 2:
             choices.append({'key': 'sample title', 'levels': levels, 'values': values})
     if not choices:
-        raise GeoCountsError('GEO does not describe a clear replicated two-group comparison for this matrix. Use advanced analysis to choose the study design; no sample groups have been guessed.')
+        raise GeoNoClearComparisonError('GEO does not describe a clear replicated two-group comparison for this matrix. Use advanced analysis to choose the study design; no sample groups have been guessed.')
     preferred = [c for c in choices if c['key'] in GROUP_KEYS]
     automatic = preferred[0] if len(preferred) == 1 else choices[0] if len(choices) == 1 else None
     choice = next((c for c in choices if c['key'] == group_key), None) if group_key else automatic

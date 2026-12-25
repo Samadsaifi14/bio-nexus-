@@ -11,6 +11,8 @@ import re
 from dataclasses import dataclass
 from urllib.parse import urljoin, urlencode, urlparse, parse_qs, quote
 import shlex
+import copy
+import time
 
 import httpx
 from app.ngs.assays import SMALL_RNA_PATTERN, SMALL_RNA_GUIDANCE
@@ -25,7 +27,38 @@ NON_COUNT_NAME = re.compile(r"(?:^|[._-])(fpkm|rpkm|tpm|cpm|normalized|normalise
 
 
 class GeoCountsError(ValueError):
-    pass
+    kind = "geo_error"
+
+class GeoInvalidAccessionError(GeoCountsError):
+    kind = "invalid_accession"
+
+class GeoNotFoundError(GeoCountsError):
+    kind = "not_found"
+
+class GeoUpstreamTimeoutError(GeoCountsError):
+    kind = "upstream_timeout"
+
+def normalize_accession(raw: object) -> str | None:
+    """Accept GSE123, whitespace/lowercase, or a pasted NCBI GEO URL."""
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    # URL query acc=GSE... (also acc%3D after copy/paste mangling)
+    match = re.search(r"(?:[?&]|%3F|%26)acc(?:=|%3D)(GSE\d+)", text, re.I)
+    if match:
+        return match.group(1).upper()
+    if re.fullmatch(r"GSE\d+", text, re.I):
+        return text.upper()
+    # A bare accession embedded in a GEO URL path, e.g. .../GSE60450/...
+    if "ncbi.nlm.nih.gov" in text.lower() or text.lower().startswith(("http://", "https://")):
+        match = re.search(r"\b(GSE\d+)\b", text, re.I)
+        if match:
+            return match.group(1).upper()
+    return None
+
+_SERIES_CACHE: dict[str, tuple[float, dict]] = {}
+_SERIES_CACHE_TTL = 900.0
+_SERIES_CACHE_MAX = 32
 
 
 def count_file_issue(filename: str) -> str | None:
@@ -229,17 +262,18 @@ def ncbi_beta_count_candidates(accession: str, organisms: list[str]) -> list[dic
 
 async def _probe_ncbi_beta_counts(client: httpx.AsyncClient, accession: str,
                                   organisms: list[str], workflow_issue: str | None) -> list[dict]:
-    found = []
-    for candidate in ncbi_beta_count_candidates(accession, organisms):
+    async def probe(candidate):
         try:
-            response = await client.head(candidate["url"], timeout=15, follow_redirects=True)
+            response = await client.head(candidate["url"], timeout=10, follow_redirects=True)
         except Exception:
-            continue  # best-effort probe; supplementary path remains authoritative
-        if response.status_code == 200:
-            issue = count_file_issue(candidate["name"]) or workflow_issue
-            found.append({**candidate, "analysis_eligible": issue is None,
-                          "analysis_issue": issue, "scope": "series"})
-    return found
+            return None  # best-effort probe; supplementary path remains authoritative
+        if response.status_code != 200:
+            return None
+        issue = count_file_issue(candidate["name"]) or workflow_issue
+        return {**candidate, "analysis_eligible": issue is None,
+                "analysis_issue": issue, "scope": "series"}
+    results = await asyncio.gather(*(probe(c) for c in ncbi_beta_count_candidates(accession, organisms)))
+    return [item for item in results if item]
 
 
 def _series_supplement_url(accession: str, filename: str) -> str:
@@ -546,9 +580,27 @@ def _known_series_snapshot(accession: str) -> str | None:
     return "\n".join(lines)
 
 async def fetch_series(client: httpx.AsyncClient, accession: str) -> dict:
-    accession = accession.upper()
-    if not re.fullmatch(r"GSE\d+", accession):
-        raise GeoCountsError("A valid GSE accession is required.")
+    normalized = normalize_accession(accession)
+    if not normalized:
+        raise GeoInvalidAccessionError(
+            "That does not look like a GEO Series accession. Enter e.g. GSE60450, "
+            "or paste the NCBI GEO study URL.")
+    # Cache only real network clients; injected/mock transports (tests,
+    # previews with canned payloads) must always see their own responses.
+    cacheable = type(getattr(client, '_transport', None)).__name__ == 'AsyncHTTPTransport'
+    now = time.monotonic()
+    cached = _SERIES_CACHE.get(normalized) if cacheable else None
+    if cached and cached[0] > now:
+        return copy.deepcopy(cached[1])
+    result = await _fetch_series_uncached(client, normalized)
+    if cacheable:
+        if len(_SERIES_CACHE) >= _SERIES_CACHE_MAX:
+            _SERIES_CACHE.pop(min(_SERIES_CACHE, key=lambda k: _SERIES_CACHE[k][0]), None)
+        _SERIES_CACHE[normalized] = (now + _SERIES_CACHE_TTL, copy.deepcopy(result))
+    return result
+
+
+async def _fetch_series_uncached(client: httpx.AsyncClient, accession: str) -> dict:
 
     # Prefer the GEO accession API, then fall back to NCBI's documented
     # family SOFT archive. acc.cgi can return an HTML challenge with HTTP 200.
@@ -634,6 +686,14 @@ async def fetch_series(client: httpx.AsyncClient, accession: str) -> dict:
                         metadata_source = "ncbi_geo_verified_snapshot"
                     else:
                         if primary_error:
+                            entrez_text_err = str(entrez_error)
+                            if ("did not index" in entrez_text_err
+                                    or "did not resolve to the exact" in entrez_text_err):
+                                raise GeoNotFoundError(
+                                    f"NCBI GEO has no Series record for {accession}. "
+                                    "Check the accession number — it may be mistyped, "
+                                    "not yet public, or a sample/platform accession rather than a Series (GSE)."
+                                ) from entrez_error
                             raise GeoCountsError(
                                 "GEO Series retrieval failed through the accession API, family SOFT, Series Matrix, and Entrez routes. "
                                 f"Accession API: {primary_error}. Family SOFT: {family_error}. Series Matrix: {matrix_error}. Entrez: {entrez_error}"

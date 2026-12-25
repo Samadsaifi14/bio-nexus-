@@ -14,7 +14,8 @@ import BiologicalInterpretationPanel, { type ClassifierTopGene } from './Biologi
 
 type Series = { accession: string; title: string };
 type Prepared = {
-  status: 'ready' | 'choose_matrix' | 'choose_comparison' | 'no_counts' | 'raw_reads_available' | 'unsupported_assay';
+  status: 'ready' | 'choose_matrix' | 'choose_comparison' | 'no_counts' | 'raw_reads_available' | 'unsupported_assay' | 'invalid_accession' | 'not_found' | 'no_clear_comparison' | 'upstream_timeout' | 'upstream_error';
+  retryable?: boolean;
   accession?: string; title?: string; filename?: string; message?: string;
   assay?: string | null; organisms?: string[]; geo_url?: string; alternatives?: string[];
   files?: { name: string }[]; comparisons?: { key: string; levels: string[] }[];
@@ -70,6 +71,8 @@ export default function RnaSeqWorkflow({ embedded = false }: { embedded?: boolea
   const [llmSuggestion, setLlmSuggestion] = useState('');
   const [cancelling, setCancelling] = useState(false);
   const [classifierTopGenes, setClassifierTopGenes] = useState<ClassifierTopGene[]>([]);
+  const [prepareElapsed, setPrepareElapsed] = useState(0);
+  const [lastAttempt, setLastAttempt] = useState<{ accession: string; filename?: string; groupKey?: string } | null>(null);
   const rawReadFallback = prepared?.raw_read_fallback;
 
   useEffect(() => {
@@ -97,12 +100,19 @@ export default function RnaSeqWorkflow({ embedded = false }: { embedded?: boolea
     return () => { active = false; window.clearInterval(timer); };
   }, [jobId]);
 
+  useEffect(() => {
+    if (!busy) return;
+    setPrepareElapsed(0);
+    const started = Date.now();
+    const timer = window.setInterval(() => setPrepareElapsed(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, [busy]);
   async function run(accession: string, filename?: string, groupKey?: string, demo = false) {
     // Prepare only. Suggested groups must be reviewed and confirmed by the
     // user before any analysis runs — automation must not guess groups.
     setBusy(true); setError(''); setPrepared(null); setAnalysis(null); setJobId(''); setJob(null); setPollError('');
     setGroupsConfirmed(false); setLiveDemo(demo);
-    setSelectedAccession(accession);
+    setSelectedAccession(accession); setLastAttempt({ accession, filename, groupKey });
     try {
       const response = await longApi.post<Prepared>('/api/ngs/v2/geo/prepare', { accession, filename, group_key: groupKey });
       setPrepared(response.data);
@@ -141,7 +151,10 @@ export default function RnaSeqWorkflow({ embedded = false }: { embedded?: boolea
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const value = query.trim();
-    if (/^GSE\d+$/i.test(value)) { setResults([]); await run(value.toUpperCase()); return; }
+    const accessionMatch = value.match(/(?:[?&]acc=|\b)(GSE\d+)\b/i);
+    if (accessionMatch && (/^GSE\d+$/i.test(value) || /ncbi\.nlm\.nih\.gov/i.test(value) || /[?&]acc=GSE\d+/i.test(value))) {
+      setResults([]); await run(accessionMatch[1].toUpperCase()); return;
+    }
     setBusy(true); setError(''); setResults([]); setPrepared(null); setAnalysis(null); setJobId(''); setJob(null);
     try {
       const response = await longApi.get<{ results: Series[] }>('/api/ngs/v2/geo/search', { params: { q: value } });
@@ -163,12 +176,17 @@ export default function RnaSeqWorkflow({ embedded = false }: { embedded?: boolea
         <button disabled={running || query.trim().length < 2} className="btn-primary inline-flex items-center gap-2 disabled:opacity-40">{running && <CircleNotch className="animate-spin" />} {busy ? 'Preparing study…' : running ? 'Analysis running…' : 'Search & prepare'}</button>
       </form>
       <p className="text-xs leading-5 text-text-secondary">Counts and sample information come from GEO. Suggested groups are shown for your confirmation before anything runs. If the study contains several matrices or comparisons, choose the one you want below.</p>
+      {busy && <section className="space-y-2 rounded-lg border border-glass-border bg-surface-1 p-4" aria-live="polite">
+        <p className="flex items-center gap-2 text-sm font-semibold"><CircleNotch className="animate-spin" /> Retrieving {selectedAccession || 'study'} from NCBI GEO… {prepareElapsed}s</p>
+        <p className="text-xs leading-5 text-text-secondary">{prepareElapsed < 10 ? 'Fetching study metadata and checking deposited count matrices.' : prepareElapsed < 30 ? 'NCBI can be slow on large studies — still retrieving, nothing has failed yet.' : 'Taking longer than usual. BioNexus stops at about 50 seconds and offers a retry instead of hanging.'}</p>
+        <div className="h-1.5 overflow-hidden rounded-full bg-surface-0"><div className="h-full rounded-full bg-accent-cyan transition-all" style={{ width: `${Math.min(96, 8 + prepareElapsed * 2)}%` }} /></div>
+      </section>}
       {results.map(item => <div key={item.accession} className="flex flex-wrap items-center justify-between gap-3 border-t border-glass-border pt-3"><span className="text-sm">{item.accession} · {item.title}</span><button disabled={running} onClick={() => run(item.accession)} className="btn-primary disabled:opacity-40">Analyze study</button></div>)}
-      {prepared?.status === 'choose_matrix' && <fieldset className="space-y-3"><legend className="text-sm font-semibold">Which count matrix would you like to analyze?</legend>{prepared.files?.map(file => <button key={file.name} disabled={running} onClick={() => run(selectedAccession, file.name)} className="block text-left text-sm text-accent-cyan disabled:opacity-40">{file.name}</button>)}</fieldset>}
-      {prepared?.status === 'choose_comparison' && <fieldset className="space-y-3"><legend className="text-sm font-semibold">What would you like to compare?</legend>{prepared.comparisons?.map(choice => <button key={choice.key} disabled={running} onClick={() => run(selectedAccession, prepared.filename, choice.key)} className="block text-left text-sm text-accent-cyan disabled:opacity-40">{choice.key}: {choice.levels.join(' versus ')}</button>)}</fieldset>}
-      {(prepared?.status === 'unsupported_assay' || prepared?.status === 'no_counts') && <section className="space-y-3 rounded-lg border border-glass-border bg-surface-1 p-4" aria-live="polite">
+      {prepared?.status === 'choose_matrix' && <fieldset className="space-y-3"><legend className="text-sm font-semibold">Which count matrix would you like to analyze?</legend>{prepared.title && <p className="text-sm">{prepared.accession} · {prepared.title}{typeof prepared.samples === 'number' ? ` · ${prepared.samples} samples` : ''}</p>}{prepared.cap_warning && <p role="alert" className="rounded-lg border border-warn/40 p-3 text-xs leading-5 text-warn">{prepared.cap_warning}</p>}{prepared.files?.map(file => <button key={file.name} disabled={running} onClick={() => run(selectedAccession, file.name)} className="block text-left text-sm text-accent-cyan disabled:opacity-40">{file.name}</button>)}</fieldset>}
+      {prepared?.status === 'choose_comparison' && <fieldset className="space-y-3"><legend className="text-sm font-semibold">What would you like to compare?</legend>{prepared.title && <p className="text-sm">{prepared.accession} · {prepared.title}{typeof prepared.samples === 'number' ? ` · ${prepared.samples} samples` : ''}</p>}{prepared.cap_warning && <p role="alert" className="rounded-lg border border-warn/40 p-3 text-xs leading-5 text-warn">{prepared.cap_warning}</p>}{prepared.comparisons?.map(choice => <button key={choice.key} disabled={running} onClick={() => run(selectedAccession, prepared.filename, choice.key)} className="block text-left text-sm text-accent-cyan disabled:opacity-40">{choice.key}: {choice.levels.join(' versus ')}</button>)}</fieldset>}
+      {(prepared && ['unsupported_assay', 'no_counts', 'invalid_accession', 'not_found', 'no_clear_comparison', 'upstream_timeout', 'upstream_error'].includes(prepared.status)) && <section className="space-y-3 rounded-lg border border-glass-border bg-surface-1 p-4" aria-live="polite">
         <div>
-          <p className="text-sm font-semibold text-warn">{prepared.status === 'unsupported_assay' ? 'Study found — but not an RNA-seq study' : 'Study found — no deposited raw counts'}</p>
+          <p className="text-sm font-semibold text-warn">{({ unsupported_assay: 'Study found — but not an RNA-seq study', no_counts: 'Study found — no deposited raw counts', invalid_accession: 'That is not a GEO Series accession', not_found: 'No such GEO Series on NCBI', no_clear_comparison: 'Study found — no clear two-group comparison', upstream_timeout: 'NCBI GEO took too long — retry', upstream_error: 'Could not retrieve this study from NCBI GEO' } as Record<string, string>)[prepared.status] ?? 'Study could not be prepared'}</p>
           <p className="mt-1 text-sm font-semibold">{prepared.accession}{prepared.title ? ` · ${prepared.title}` : ''}</p>
           <p className="mt-1 text-xs leading-5 text-text-secondary">
             {[prepared.assay ? `Assay: ${prepared.assay}` : null,
@@ -183,7 +201,10 @@ export default function RnaSeqWorkflow({ embedded = false }: { embedded?: boolea
             {prepared.alternatives?.map(item => <li key={item}>{item}</li>)}
           </ul>
         </div>}
-        {prepared.geo_url && <a href={prepared.geo_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm text-accent-cyan">Open {prepared.accession} on NCBI GEO <ArrowSquareOut /></a>}
+        <div className="flex flex-wrap gap-3">
+          {(prepared.retryable || prepared.status === 'upstream_timeout' || prepared.status === 'upstream_error') && lastAttempt && <button type="button" disabled={running} onClick={() => void run(lastAttempt.accession, lastAttempt.filename, lastAttempt.groupKey)} className="btn-primary disabled:opacity-40">Retry {prepared.accession}</button>}
+          {prepared.geo_url && <a href={prepared.geo_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm text-accent-cyan">Open {prepared.accession} on NCBI GEO <ArrowSquareOut /></a>}
+        </div>
       </section>}
       {prepared?.status === 'raw_reads_available' && rawReadFallback && <section className="space-y-3 rounded-lg border border-glass-border bg-surface-1 p-4" aria-live="polite">
         <div><p className="text-sm font-semibold text-warn">Processed count matrix unavailable · raw-read recovery found</p><p className="mt-1 text-sm">{prepared.message}</p></div>
@@ -291,7 +312,14 @@ export default function RnaSeqWorkflow({ embedded = false }: { embedded?: boolea
       {job?.error && <p role="alert" className="text-sm text-error">{job.error}</p>}
       {pollError && <p role="alert" className="text-sm text-error">{pollError} Your job is retained; status will retry automatically.</p>}
     </section>}
-    {error && <p role="alert" className="data-card p-4 text-sm text-error">{error}</p>}
+    {error && <section role="alert" className="data-card space-y-3 p-4">
+      <p className="text-sm font-semibold text-warn">Could not complete that step{selectedAccession ? ` for ${selectedAccession}` : ''}</p>
+      <p className="text-sm leading-6">{error}</p>
+      <div className="flex flex-wrap gap-3">
+        {lastAttempt && <button type="button" disabled={running} onClick={() => void run(lastAttempt.accession, lastAttempt.filename, lastAttempt.groupKey)} className="btn-primary disabled:opacity-40">Retry {lastAttempt.accession}</button>}
+        {/^GSE\d+$/i.test(selectedAccession) && <a href={`https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=${selectedAccession}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm text-accent-cyan">Open {selectedAccession} on NCBI GEO <ArrowSquareOut /></a>}
+      </div>
+    </section>}
     {job?.state === 'QC_REVIEW' && <p role="status" className="text-sm text-warn">This is an older job awaiting QC approval. Open advanced recovery below and resume it there.</p>}
 {analysis && expiryText((analysis as { expires_at?: string }).expires_at) && <p role="status" className="data-card p-4 text-xs leading-5 text-text-secondary">{expiryText((analysis as { expires_at?: string }).expires_at)}</p>}
     {analysis && <section className="data-card p-5 space-y-2">

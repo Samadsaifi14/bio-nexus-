@@ -75,6 +75,22 @@ _VALIDATION_CLAIMS: dict[str, dict[str, Any]] = {
         "grounding_checks_establish_biological_truth": False,
         "grounding_checks_equal_independent_scientific_validation": False,
     },
+    "ann_xai": {
+        "status": "NOT_EVALUATED",
+        "implemented_ann_models": [],
+        "implemented_explainers": [],
+        "claim_ceiling": "No ANN predictive-performance or XAI explanation-fidelity claims are permitted.",
+        "required_before_claims": [
+            "named task and intended-use boundary",
+            "versioned, licensed and provenance-recorded labelled dataset",
+            "leakage-resistant train/validation/test split",
+            "trained model artifact and reproducible training configuration",
+            "external or held-out performance evaluation with uncertainty",
+            "method-specific explanation fidelity and stability tests",
+            "applicability-domain and failure-mode reporting",
+        ],
+        "grad_cam_scope": "Only applicable to a compatible image-based convolutional model; no such BioNexus model is currently registered.",
+    },
     "deployment": {
         "components": [
             "web_control_plane",

@@ -1,4 +1,3 @@
-import os
 import logging
 from app.config import settings
 from app.ai.prompts import get_prompt
@@ -7,47 +6,52 @@ logger = logging.getLogger(__name__)
 
 
 class LLMClient:
-    def __init__(self):
-        # Groq is currently provider-restricted (org_restricted error), so the
-        # primary provider is Google Gemini. GROQ_API_KEY is kept only as a
-        # possible secondary when it is un-restricted again.
-        self.api_key = settings.GOOGLE_API_KEY
-        self.fallback_key = settings.GOOGLE_API_KEY
-        self.model = settings.DEFAULT_MODEL or "gemini/gemini-3.6-flash"
-        self.fallback_model = "gemini/gemini-3.6-flash"
-        self.pro_model = settings.PRO_MODEL
+    """Provider registry with explicit model-to-credential pairing."""
 
-    def has_api_key(self) -> bool:
-        return bool(self.api_key) or bool(self.fallback_key)
+    def __init__(self):
+        # Compatibility overrides for older callers/tests; None means use settings.
+        self.api_key = None
+        self.fallback_key = None
 
     def get_providers(self) -> list[dict]:
+        # Read settings at call time, while honoring explicit legacy overrides.
         providers = []
-        if self.api_key:
-            name = "gemini" if ("gemini/" in self.model or "gemini-" in self.model) else "groq"
-            providers.append({"model": self.model, "api_key": self.api_key, "name": name})
-        if self.fallback_key:
-            providers.append({"model": self.fallback_model, "api_key": self.fallback_key, "name": "gemini"})
+        google_key = self.api_key if self.api_key is not None else settings.GOOGLE_API_KEY
+        google_model = (settings.DEFAULT_MODEL or "gemini/gemini-3.6-flash").strip()
+        groq_key = self.fallback_key if self.fallback_key is not None else settings.GROQ_API_KEY
+        groq_model = settings.GROQ_MODEL.strip()
+        anthropic_key = settings.ANTHROPIC_API_KEY
+        pro_model = settings.PRO_MODEL.strip()
+        if google_key:
+            if "/" not in google_model:
+                google_model = f"gemini/{google_model}"
+            if google_model.startswith("gemini/"):
+                providers.append({"model": google_model, "api_key": google_key, "name": "gemini"})
+            else:
+                logger.warning("Ignoring DEFAULT_MODEL because it is not a Gemini model")
+        if groq_key and groq_model:
+            if "/" not in groq_model:
+                groq_model = f"groq/{groq_model}"
+            if groq_model.startswith("groq/"):
+                providers.append({"model": groq_model, "api_key": groq_key, "name": "groq"})
+            else:
+                logger.warning("Ignoring GROQ_MODEL because it is not a Groq model")
+        if anthropic_key and pro_model:
+            model = pro_model if pro_model.startswith("anthropic/") else f"anthropic/{pro_model}"
+            providers.append({"model": model, "api_key": anthropic_key, "name": "anthropic"})
         return providers
 
     def get_all_candidates(self) -> list[dict]:
-        """Primary providers plus any explicitly-configured backups, in preference order.
+        """Return only configured provider/model/credential combinations."""
+        return self.get_providers()
 
-        Used by the streaming interpreter so a rate-limited provider can fall
-        back to another model without the user seeing a raw litellm error.
+    def has_api_key(self) -> bool:
+        return bool(self.get_providers())
 
-        Only models actually configured in the environment are added — never
-        guessed names, and never the built-in PRO_MODEL default (an Anthropic
-        model) which would be routed through the Google API key.
-        """
-        candidates = self.get_providers()
-        seen = {(c["model"], c["api_key"]) for c in candidates}
-        backups = []
-        pro = os.getenv("PRO_MODEL", "").strip()
-        if self.fallback_key and pro:
-            if (pro, self.fallback_key) not in seen:
-                backups.append({"model": pro, "api_key": self.fallback_key, "name": "gemini-fallback"})
-                seen.add((pro, self.fallback_key))
-        return candidates + backups
+    def get_provider_status(self) -> dict:
+        """Return safe provider metadata; never expose credentials."""
+        providers = [{"name": p["name"], "model": p["model"]} for p in self.get_providers()]
+        return {"available": bool(providers), "primary": providers[0]["name"] if providers else None, "providers": providers}
 
     def build_prompt(self, pipeline_type: str, context: dict) -> str:
         template = get_prompt(pipeline_type)

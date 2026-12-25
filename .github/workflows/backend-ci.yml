@@ -48,6 +48,8 @@ jobs:
             tests/test_publication_engine.py \
             tests/test_interpret_engine.py \
             tests/test_tool_interpreter.py \
+            tests/test_ann_xai_capability_contract.py \
+            tests/test_workflow_surface_registry.py \
             tests/test_interpret_stream_grounding.py \
             tests/test_evidence_engine.py \
             tests/test_figure_engine.py \

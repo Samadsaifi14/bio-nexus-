@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 from pathlib import Path
@@ -49,9 +50,17 @@ async def lifespan(app):
     try:
         yield
     finally:
-        expression_worker = getattr(app.state, 'expression_worker', None)
+        expression_worker = getattr(app.state, "expression_worker", None)
         if expression_worker:
             expression_worker[0].set()
+            expression_worker[1].join(timeout=5)
+        worker_task = getattr(app.state, "worker_task", None)
+        if worker_task and not worker_task.done():
+            worker_task.cancel()
+            try:
+                await worker_task
+            except asyncio.CancelledError:
+                pass
         _CONTINUOUS_PAPERS_STOP.set()
 
 
@@ -252,7 +261,7 @@ async def _startup_services():
     run_worker = str(run_worker_env).strip().lower() in ("1", "true", "yes") if run_worker_env is not None else os.name != "nt"
     if run_worker:
         from app.worker import start_worker
-        await start_worker()
+        app.state.worker_task = await start_worker()
         logger.info("In-process durable worker started")
     else:
         logger.info("In-process durable worker disabled")

@@ -11,6 +11,7 @@ import re
 from dataclasses import dataclass
 from urllib.parse import urljoin, urlencode, urlparse, parse_qs, quote
 import shlex
+import tarfile
 import copy
 import time
 
@@ -37,6 +38,12 @@ class GeoNotFoundError(GeoCountsError):
 
 class GeoUpstreamTimeoutError(GeoCountsError):
     kind = "upstream_timeout"
+
+class GeoMatrixContentError(GeoCountsError):
+    """Downloaded matrix content is not raw integer counts (e.g. fractional
+    estimated counts). Distinct from a download failure: retrying another
+    URL or recovering raw reads cannot fix the deposited content."""
+    kind = "invalid_count_matrix"
 
 def normalize_accession(raw: object) -> str | None:
     """Accept GSE123, whitespace/lowercase, or a pasted NCBI GEO URL."""
@@ -815,6 +822,23 @@ def _decode_counts(payload: bytes, filename: str) -> str:
             raise GeoCountsError("The GEO gzip file is invalid.") from exc
     else:
         raw = payload
+    # Some submitters deposit a tar archive misnamed *.txt.gz (e.g.
+    # GSE176078 bulk counts): unwrap a single regular-file member so the
+    # real matrix is parsed instead of tar header bytes.
+    if len(raw) > 262 and raw[257:262] == b"ustar":
+        try:
+            with tarfile.open(fileobj=io.BytesIO(raw)) as archive:
+                members = [m for m in archive.getmembers() if m.isfile()]
+                if len(members) != 1:
+                    raise GeoMatrixContentError(
+                        "The deposited file is a tar archive containing "
+                        f"{len(members)} files, not a single count matrix.")
+                extracted = archive.extractfile(members[0])
+                raw = extracted.read(MAX_MATRIX_BYTES + 1) if extracted else b""
+        except GeoMatrixContentError:
+            raise
+        except (tarfile.TarError, OSError, EOFError) as exc:
+            raise GeoMatrixContentError("The deposited tar archive could not be read.") from exc
     if len(raw) > MAX_MATRIX_BYTES:
         raise GeoCountsError("Decompressed count matrix exceeds 60 MB.")
     try:
@@ -1017,10 +1041,15 @@ def parse_matrix(payload: bytes, filename: str, samples: list[dict]) -> dict:
         for index, value in enumerate(count_values):
             value = value.strip()
             if not re.fullmatch(r"\d+", value):
-                raise GeoCountsError(
-                    f"Column {header[sample_indices[index]]} has a non-integer or missing value at row {line_number}. "
-                    "This file may contain normalized expression or an unrecognized annotation column; "
-                    "DESeq2 requires raw non-negative integer sample counts."
+                fractional = bool(re.fullmatch(r"\d+\.\d+", value))
+                raise GeoMatrixContentError(
+                    f"Column {header[sample_indices[index]]} has a "
+                    + ("fractional estimated count" if fractional else "non-integer or missing value")
+                    + f" ({value}) at row {line_number}. "
+                    + ("Fractional values are estimated/normalised abundance, not raw counts; "
+                       "rounding them into counts would fabricate data. " if fractional else
+                       "This file may contain normalized expression or an unrecognized annotation column; ")
+                    + "DESeq2 requires raw non-negative integer sample counts."
                 )
             number = int(value)
             if number > 2_147_483_647:
@@ -1090,6 +1119,8 @@ async def fetch_matrix(client: httpx.AsyncClient, series: dict, filename: str) -
             payload = await _get_limited(client, candidate)
             matrix = parse_matrix(payload, filename, series["samples"])
             return matrix, candidate
+        except GeoMatrixContentError:
+            raise
         except GeoCountsError as exc:
             failures.append(f"{candidate}: {exc}")
     raise GeoCountsError(

@@ -53,7 +53,7 @@ def test_gene_symbol_is_annotation_and_sample_titles_map():
 
 
 def test_fractional_counts_are_rejected():
-    with pytest.raises(GeoCountsError, match="non-integer"):
+    with pytest.raises(GeoCountsError, match="fractional estimated count"):
         parse_matrix(gzip.compress(matrix_text("1.5").encode()), "counts.csv.gz", [])
 
 

@@ -197,3 +197,51 @@ def test_prepare_cap_warning_on_choose_matrix(monkeypatch):
     assert out["samples"] == 392
     assert out["sample_cap"] == 200
     assert "392 samples exceeds" in out["cap_warning"]
+
+
+def test_fractional_tar_matrix_is_invalid_count_matrix_not_download_failure():
+    """GSE176078 regression: deposited 'bulkRNAseq_raw_counts.txt.gz' is a
+    tar.gz whose values are fractional estimated counts. It must surface as
+    invalid_count_matrix quickly, never as a download failure that triggers
+    the slow ENA raw-read fallback."""
+    import gzip, io, tarfile
+    import pytest
+    from app.rnaseq.geo_counts import GeoMatrixContentError, parse_matrix
+    text = "gene\tCID1\tCID2\nDDX11L1\t0\t32.3900253069881\nWASH7P\t780.93\t32.3578\n"
+    tar_buffer = io.BytesIO()
+    with tarfile.open(fileobj=tar_buffer, mode="w") as archive:
+        info = tarfile.TarInfo("GSE176078_bulkRNAseq_raw_counts.txt")
+        data = text.encode()
+        info.size = len(data)
+        archive.addfile(info, io.BytesIO(data))
+    payload = gzip.compress(tar_buffer.getvalue())
+    with pytest.raises(GeoMatrixContentError) as caught:
+        parse_matrix(payload, "GSE176078_Wu_etal_2021_bulkRNAseq_raw_counts.txt.gz", [])
+    assert caught.value.kind == "invalid_count_matrix"
+    assert "fractional estimated count" in str(caught.value)
+
+
+def test_prepare_async_job_lifecycle(monkeypatch):
+    geo_search._PREPARED_CACHE.clear()
+    geo_search._PREPARE_JOBS.clear()
+    async def detail(client, accession):
+        return {"accession": accession, "title": "Atlas",
+                "experiment_types": ["Expression profiling by high throughput sequencing"],
+                "organisms": ["Homo sapiens"], "samples": [{"accession": "GSM1"}],
+                "files": [], "workflow_issue": None}
+    monkeypatch.setattr(geo_search, "fetch_series", detail)
+    async def scenario():
+        started = await geo_search.start_prepare_job(
+            geo_search.AutomaticSelection(accession="GSE176078"), _Req())
+        assert started["state"] == "running"
+        assert started["deadline_seconds"] == 600.0
+        for _ in range(50):
+            status = await geo_search.prepare_job_status(started["job_id"])
+            if status["state"] == "done":
+                return status
+            await asyncio.sleep(0.02)
+        raise AssertionError("job never finished")
+    status = asyncio.run(scenario())
+    assert status["stage"] == "completed"
+    assert status["result"]["status"] == "no_counts"
+    assert status["result"]["title"] == "Atlas"

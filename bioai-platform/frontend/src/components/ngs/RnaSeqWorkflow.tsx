@@ -72,6 +72,7 @@ export default function RnaSeqWorkflow({ embedded = false }: { embedded?: boolea
   const [cancelling, setCancelling] = useState(false);
   const [classifierTopGenes, setClassifierTopGenes] = useState<ClassifierTopGene[]>([]);
   const [prepareElapsed, setPrepareElapsed] = useState(0);
+  const [prepareStage, setPrepareStage] = useState('');
   const [lastAttempt, setLastAttempt] = useState<{ accession: string; filename?: string; groupKey?: string } | null>(null);
   const rawReadFallback = prepared?.raw_read_fallback;
 
@@ -110,12 +111,23 @@ export default function RnaSeqWorkflow({ embedded = false }: { embedded?: boolea
   async function run(accession: string, filename?: string, groupKey?: string, demo = false) {
     // Prepare only. Suggested groups must be reviewed and confirmed by the
     // user before any analysis runs — automation must not guess groups.
-    setBusy(true); setError(''); setPrepared(null); setAnalysis(null); setJobId(''); setJob(null); setPollError('');
+    setBusy(true); setError(''); setPrepared(null); setPrepareStage('queued'); setAnalysis(null); setJobId(''); setJob(null); setPollError('');
     setGroupsConfirmed(false); setLiveDemo(demo);
     setSelectedAccession(accession); setLastAttempt({ accession, filename, groupKey });
     try {
-      const response = await longApi.post<Prepared>('/api/ngs/v2/geo/prepare', { accession, filename, group_key: groupKey });
-      setPrepared(response.data);
+      // Async prepare job (start -> poll -> result): NCBI retrieval for
+      // large studies gets a 10-minute backend budget, and polling cannot
+      // be killed by a proxy the way one long-held request can.
+      const started = await longApi.post<{ job_id: string }>('/api/ngs/v2/geo/prepare/jobs', { accession, filename, group_key: groupKey });
+      const deadline = Date.now() + 11 * 60 * 1000;
+      for (;;) {
+        const poll = await longApi.get<{ state: string; stage?: string; result?: Prepared }>(
+          `/api/ngs/v2/geo/prepare/jobs/${encodeURIComponent(started.data.job_id)}`);
+        if (poll.data.stage) setPrepareStage(poll.data.stage);
+        if (poll.data.state === 'done' && poll.data.result) { setPrepared(poll.data.result); break; }
+        if (Date.now() > deadline) throw new Error('NCBI GEO retrieval exceeded 11 minutes. Please retry — repeat searches are cached.');
+        await new Promise(resolve => window.setTimeout(resolve, 2000));
+      }
     } catch (caught) { setError(errorMessage(caught)); setJob({ state: 'FAILED' }); }
     finally { setBusy(false); }
   }
@@ -178,15 +190,15 @@ export default function RnaSeqWorkflow({ embedded = false }: { embedded?: boolea
       <p className="text-xs leading-5 text-text-secondary">Counts and sample information come from GEO. Suggested groups are shown for your confirmation before anything runs. If the study contains several matrices or comparisons, choose the one you want below.</p>
       {busy && <section className="space-y-2 rounded-lg border border-glass-border bg-surface-1 p-4" aria-live="polite">
         <p className="flex items-center gap-2 text-sm font-semibold"><CircleNotch className="animate-spin" /> Retrieving {selectedAccession || 'study'} from NCBI GEO… {prepareElapsed}s</p>
-        <p className="text-xs leading-5 text-text-secondary">{prepareElapsed < 10 ? 'Fetching study metadata and checking deposited count matrices.' : prepareElapsed < 30 ? 'NCBI can be slow on large studies — still retrieving, nothing has failed yet.' : 'Taking longer than usual. BioNexus stops at about 50 seconds and offers a retry instead of hanging.'}</p>
-        <div className="h-1.5 overflow-hidden rounded-full bg-surface-0"><div className="h-full rounded-full bg-accent-cyan transition-all" style={{ width: `${Math.min(96, 8 + prepareElapsed * 2)}%` }} /></div>
+        <p className="text-xs leading-5 text-text-secondary">{({ queued: 'Queued for retrieval from NCBI GEO.', retrieving_study_metadata: 'Fetching study metadata and sample records from NCBI GEO.', downloading_count_matrix: 'Downloading and validating the deposited count matrix.', preparing_comparison: 'Preparing the comparison from GEO sample metadata.' } as Record<string, string>)[prepareStage] ?? 'Retrieving from NCBI GEO.'} Large studies can take minutes at NCBI — BioNexus allows up to 10 minutes and keeps polling, so keep this page open.</p>
+        <div className="h-1.5 overflow-hidden rounded-full bg-surface-0"><div className="h-full rounded-full bg-accent-cyan transition-all" style={{ width: `${Math.min(96, 8 + prepareElapsed / 6)}%` }} /></div>
       </section>}
       {results.map(item => <div key={item.accession} className="flex flex-wrap items-center justify-between gap-3 border-t border-glass-border pt-3"><span className="text-sm">{item.accession} · {item.title}</span><button disabled={running} onClick={() => run(item.accession)} className="btn-primary disabled:opacity-40">Analyze study</button></div>)}
       {prepared?.status === 'choose_matrix' && <fieldset className="space-y-3"><legend className="text-sm font-semibold">Which count matrix would you like to analyze?</legend>{prepared.title && <p className="text-sm">{prepared.accession} · {prepared.title}{typeof prepared.samples === 'number' ? ` · ${prepared.samples} samples` : ''}</p>}{prepared.cap_warning && <p role="alert" className="rounded-lg border border-warn/40 p-3 text-xs leading-5 text-warn">{prepared.cap_warning}</p>}{prepared.files?.map(file => <button key={file.name} disabled={running} onClick={() => run(selectedAccession, file.name)} className="block text-left text-sm text-accent-cyan disabled:opacity-40">{file.name}</button>)}</fieldset>}
       {prepared?.status === 'choose_comparison' && <fieldset className="space-y-3"><legend className="text-sm font-semibold">What would you like to compare?</legend>{prepared.title && <p className="text-sm">{prepared.accession} · {prepared.title}{typeof prepared.samples === 'number' ? ` · ${prepared.samples} samples` : ''}</p>}{prepared.cap_warning && <p role="alert" className="rounded-lg border border-warn/40 p-3 text-xs leading-5 text-warn">{prepared.cap_warning}</p>}{prepared.comparisons?.map(choice => <button key={choice.key} disabled={running} onClick={() => run(selectedAccession, prepared.filename, choice.key)} className="block text-left text-sm text-accent-cyan disabled:opacity-40">{choice.key}: {choice.levels.join(' versus ')}</button>)}</fieldset>}
-      {(prepared && ['unsupported_assay', 'no_counts', 'invalid_accession', 'not_found', 'no_clear_comparison', 'upstream_timeout', 'upstream_error'].includes(prepared.status)) && <section className="space-y-3 rounded-lg border border-glass-border bg-surface-1 p-4" aria-live="polite">
+      {(prepared && ['unsupported_assay', 'no_counts', 'invalid_accession', 'not_found', 'no_clear_comparison', 'invalid_count_matrix', 'upstream_timeout', 'upstream_error'].includes(prepared.status)) && <section className="space-y-3 rounded-lg border border-glass-border bg-surface-1 p-4" aria-live="polite">
         <div>
-          <p className="text-sm font-semibold text-warn">{({ unsupported_assay: 'Study found — but not an RNA-seq study', no_counts: 'Study found — no deposited raw counts', invalid_accession: 'That is not a GEO Series accession', not_found: 'No such GEO Series on NCBI', no_clear_comparison: 'Study found — no clear two-group comparison', upstream_timeout: 'NCBI GEO took too long — retry', upstream_error: 'Could not retrieve this study from NCBI GEO' } as Record<string, string>)[prepared.status] ?? 'Study could not be prepared'}</p>
+          <p className="text-sm font-semibold text-warn">{({ unsupported_assay: 'Study found — but not an RNA-seq study', no_counts: 'Study found — no deposited raw counts', invalid_accession: 'That is not a GEO Series accession', not_found: 'No such GEO Series on NCBI', no_clear_comparison: 'Study found — no clear two-group comparison', invalid_count_matrix: 'Study found — deposited matrix is not raw counts', upstream_timeout: 'NCBI GEO took too long — retry', upstream_error: 'Could not retrieve this study from NCBI GEO' } as Record<string, string>)[prepared.status] ?? 'Study could not be prepared'}</p>
           <p className="mt-1 text-sm font-semibold">{prepared.accession}{prepared.title ? ` · ${prepared.title}` : ''}</p>
           <p className="mt-1 text-xs leading-5 text-text-secondary">
             {[prepared.assay ? `Assay: ${prepared.assay}` : null,

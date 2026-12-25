@@ -32,7 +32,10 @@ prepare (public, rate-limited)
       the Series exists but its assay is not RNA-seq, e.g. GSE28 microarray; no_clear_comparison =
       counts retrieved but GEO metadata describes no single replicated two-group comparison, so
       no groups are guessed; not_found/invalid_accession name the problem; upstream_timeout =
-      the ~50 s prepare deadline elapsed at NCBI, retryable. Input is normalised — whitespace,
+      the prepare deadline elapsed at NCBI, retryable. Prepare is an async job
+      (POST /prepare/jobs → poll) with a 10-minute budget and stage progress;
+      invalid_count_matrix = deposited matrix retrieved but fractional/normalised,
+      not raw integer counts (GSE176078), refused without rounding or ENA fallback. Input is normalised — whitespace,
       lowercase and pasted NCBI GEO URLs (acc=GSE…) are accepted. Series metadata is cached
       ~15 min and prepared results ~10 min in-process, so repeat searches are instant; the
       200-sample cap warning is shown on choose_matrix/choose_comparison as well as ready.

@@ -7,6 +7,7 @@ import re
 import csv
 import time
 import tempfile
+import uuid
 from pathlib import Path
 
 import httpx
@@ -18,8 +19,9 @@ from starlette.responses import Response
 from app.rnaseq.expression import ExpressionParameters, RnaSeqExpressionError, execute_expression_analysis, expression_readiness
 from app.rnaseq.input_contract import CountOrigin
 from app.rnaseq import durable
-from app.rnaseq.geo_counts import (GeoCountsError, GeoInvalidAccessionError, GeoNotFoundError,
-    GeoUpstreamTimeoutError, fetch_ena_read_runs, fetch_matrix, fetch_series, normalize_accession)
+from app.rnaseq.geo_counts import (GeoCountsError, GeoInvalidAccessionError, GeoMatrixContentError,
+    GeoNotFoundError, GeoUpstreamTimeoutError, fetch_ena_read_runs, fetch_matrix, fetch_series,
+    normalize_accession)
 from app.rnaseq.geo_automatic import GeoNoClearComparisonError
 from app.rnaseq.geo_automatic import prepare
 from app.rnaseq.geo_recovery import recovery_bundle
@@ -80,7 +82,12 @@ class AutomaticSelection(BaseModel):
 def _geo_url(accession: str) -> str:
     return f'https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc={accession}'
 
-PREPARE_DEADLINE_SECONDS = 50.0
+# Synchronous prepare keeps a bounded deadline; the async prepare job the UI
+# uses gets a generous 10-minute budget so slow NCBI retrievals for large
+# studies finish instead of timing out. Polling avoids any proxy killing a
+# single long-held HTTP request (frontend -> HF Space direct, no Vercel hop).
+PREPARE_DEADLINE_SECONDS = 180.0
+PREPARE_JOB_DEADLINE_SECONDS = 600.0
 _PREPARED_CACHE: dict[tuple, tuple[float, dict, object]] = {}
 _PREPARED_CACHE_TTL = 600.0
 
@@ -96,8 +103,12 @@ def _finding(status, accession, message, alternatives=None, **extra):
             **extra}
 
 
-async def _prepare_automatic_inner(selection: AutomaticSelection):
-    async with httpx.AsyncClient(timeout=20) as client:
+async def _prepare_automatic_inner(selection: AutomaticSelection, progress=None):
+    def stage(name):
+        if progress:
+            progress(name)
+    stage('retrieving_study_metadata')
+    async with httpx.AsyncClient(timeout=60) as client:
         series = await fetch_series(client, selection.accession)
         if series.get('workflow_issue'):
             # A real GEO Series whose assay is not RNA-seq (e.g. GSE28, a
@@ -149,8 +160,25 @@ async def _prepare_automatic_inner(selection: AutomaticSelection):
             filename = selection.filename
             if filename not in {f['name'] for f in candidates}:
                 raise GeoCountsError('Choose a deposited Series count matrix from this study.')
+        stage('downloading_count_matrix')
         try:
             matrix, source = await fetch_matrix(client, series, filename)
+        except GeoMatrixContentError as content_error:
+            return _finding(
+                'invalid_count_matrix', series['accession'],
+                f"{series['accession']} was found on NCBI GEO and its deposited matrix "
+                f"{filename} was retrieved, but it is not a raw integer count matrix, "
+                'so DESeq2 cannot run on it and no analysis was run. ' + str(content_error),
+                alternatives=[
+                    'Upload a raw integer count matrix for this comparison in the Counts tab.',
+                    'Open advanced recovery to inspect archives or raw sequencing reads.',
+                    'Open the study on NCBI GEO to inspect its samples and deposited files.'],
+                title=series['title'], filename=filename,
+                samples=len(series.get('samples') or []),
+                organisms=series.get('organisms') or [],
+                assay='; '.join(series.get('experiment_types') or []) or None,
+                files=[f for f in series['files'] if f.get('scope', 'series') == 'series'],
+            ), None
         except GeoCountsError as matrix_error:
             # GEO metadata may be public while the processed-file directory is
             # absent from FTP. Discover the linked ENA reads; never invent counts.
@@ -192,6 +220,7 @@ async def _prepare_automatic_inner(selection: AutomaticSelection):
                     f'{matrix_error} ENA raw-read recovery also failed: ' + ' | '.join(fallback_errors)
                 ) from matrix_error
             raise
+    stage('preparing_comparison')
     try:
         result = prepare(series, matrix, filename, source, selection.group_key)
     except GeoNoClearComparisonError as exc:
@@ -217,7 +246,7 @@ async def _prepare_automatic_inner(selection: AutomaticSelection):
             'geo_url': _geo_url(series['accession'])}, matrix
 
 
-async def _prepare_automatic(selection: AutomaticSelection):
+async def _prepare_automatic(selection: AutomaticSelection, deadline=None, progress=None):
     normalized = normalize_accession(selection.accession)
     if not normalized:
         raise GeoInvalidAccessionError(
@@ -230,11 +259,12 @@ async def _prepare_automatic(selection: AutomaticSelection):
         return copy.deepcopy(cached[1]), cached[2]
     try:
         prepared, matrix = await asyncio.wait_for(
-            _prepare_automatic_inner(selection), timeout=PREPARE_DEADLINE_SECONDS)
+            _prepare_automatic_inner(selection, progress),
+            timeout=deadline or PREPARE_DEADLINE_SECONDS)
     except (asyncio.TimeoutError, TimeoutError) as exc:
         raise GeoUpstreamTimeoutError(
             f'NCBI GEO did not finish returning {normalized} within '
-            f'{int(PREPARE_DEADLINE_SECONDS)} seconds. Large studies can be slow at NCBI; '
+            f'{int(deadline or PREPARE_DEADLINE_SECONDS)} seconds. Large studies can be slow at NCBI; '
             'nothing was analysed. Please retry — repeat searches are cached.') from exc
     if prepared.get('status') not in {'upstream_timeout'}:
         if len(_PREPARED_CACHE) >= 4:
@@ -273,6 +303,88 @@ async def prepare_geo_analysis(selection: AutomaticSelection, request: Request):
                 'You will see this before confirming — subset the study or use the '
                 'advanced local/Nextflow route.')
     return prepared
+
+
+def _with_cap_warning(prepared):
+    if isinstance(prepared.get('samples'), int):
+        from app.rnaseq.lifecycle import max_samples
+        prepared['sample_cap'] = max_samples()
+        if prepared['samples'] > max_samples() and not prepared.get('cap_warning'):
+            prepared['cap_warning'] = (
+                f"{prepared['samples']} samples exceeds the {max_samples()}-sample hosted "
+                'DESeq2 cap, so differential expression cannot run hosted for this study. '
+                'You will see this before confirming — subset the study or use the '
+                'advanced local/Nextflow route.')
+    return prepared
+
+
+# Async prepare jobs: start -> poll -> result. A single synchronous request
+# held open for minutes can be killed by proxies; polling cannot, and the
+# job gets a generous deadline with visible stage/elapsed progress.
+_PREPARE_JOBS: dict[str, dict] = {}
+_PREPARE_JOB_TTL = 1800.0
+_PREPARE_JOB_MAX_RUNNING = 4
+
+
+def _prune_prepare_jobs():
+    now = time.monotonic()
+    for job_id in [j for j, job in _PREPARE_JOBS.items()
+                   if job['state'] != 'running' and now - job['finished_at'] > _PREPARE_JOB_TTL]:
+        _PREPARE_JOBS.pop(job_id, None)
+
+
+@router.post('/prepare/jobs')
+async def start_prepare_job(selection: AutomaticSelection, request: Request):
+    from app.rnaseq.lifecycle import QuotaError, prepare_limiter, prepare_rate_limit
+    limit, window = prepare_rate_limit()
+    client = request.client.host if request.client else 'unknown'
+    try:
+        prepare_limiter.check(client, limit, window)
+    except QuotaError as exc:
+        raise HTTPException(429, str(exc)) from exc
+    _prune_prepare_jobs()
+    if sum(1 for job in _PREPARE_JOBS.values() if job['state'] == 'running') >= _PREPARE_JOB_MAX_RUNNING:
+        raise HTTPException(429, 'Too many GEO retrievals are already running; retry in a minute.')
+    job_id = uuid.uuid4().hex
+    job = {'job_id': job_id, 'state': 'running', 'stage': 'queued',
+           'accession': normalize_accession(selection.accession) or selection.accession.strip()[:80],
+           'started_at': time.monotonic(), 'finished_at': 0.0, 'result': None}
+    _PREPARE_JOBS[job_id] = job
+
+    async def work():
+        try:
+            prepared, _ = await _prepare_automatic(
+                selection, deadline=PREPARE_JOB_DEADLINE_SECONDS,
+                progress=lambda name: job.update(stage=name))
+            job['result'] = _with_cap_warning(prepared)
+        except GeoCountsError as exc:
+            status = getattr(exc, 'kind', 'geo_error')
+            job['result'] = _finding(
+                'upstream_error' if status == 'geo_error' else status,
+                job['accession'], str(exc))
+        except Exception as exc:  # never leave a poller hanging
+            job['result'] = _finding('upstream_error', job['accession'],
+                                     f'GEO retrieval failed unexpectedly ({type(exc).__name__}). Please retry.')
+        job['state'] = 'done'
+        job['stage'] = 'completed'
+        job['finished_at'] = time.monotonic()
+
+    asyncio.create_task(work())
+    return {'job_id': job_id, 'state': 'running', 'stage': job['stage'],
+            'accession': job['accession'], 'deadline_seconds': PREPARE_JOB_DEADLINE_SECONDS}
+
+
+@router.get('/prepare/jobs/{job_id}')
+async def prepare_job_status(job_id: str):
+    _prune_prepare_jobs()
+    job = _PREPARE_JOBS.get(job_id)
+    if not job:
+        raise HTTPException(404, 'Prepare job not found or expired; search again.')
+    return {'job_id': job_id, 'state': job['state'], 'stage': job['stage'],
+            'accession': job['accession'],
+            'elapsed_seconds': round((job['finished_at'] or time.monotonic()) - job['started_at'], 1),
+            'deadline_seconds': PREPARE_JOB_DEADLINE_SECONDS,
+            'result': job['result']}
 
 
 @router.post('/run')

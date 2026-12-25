@@ -26,7 +26,11 @@ executor (§7) — never STAR on the free Space.
 
 ```
 prepare (public, rate-limited)
-  -> choose_matrix | choose_comparison | no_counts | raw_reads_available | ready
+  -> choose_matrix | choose_comparison | no_counts | unsupported_assay | raw_reads_available | ready
+     (unsupported_assay: the Series exists on GEO but its recorded assay is not RNA-seq —
+      e.g. GSE28, a 2002 yeast microarray study; prepare returns the study title, assay,
+      sample count, organism, GEO link and alternatives as a finding, never a bare error,
+      and DESeq2 is never applied to microarray intensities)
 ready --user confirms groups/design--> QUEUED --claim(lease)--> RUNNING
 QUEUED/QC_REVIEW --cancel--> CANCELLED        (queued inputs deleted)
 RUNNING --cancel flag + R process-group kill--> CANCELLING -> CANCELLED

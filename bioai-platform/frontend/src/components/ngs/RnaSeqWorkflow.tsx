@@ -14,8 +14,9 @@ import BiologicalInterpretationPanel, { type ClassifierTopGene } from './Biologi
 
 type Series = { accession: string; title: string };
 type Prepared = {
-  status: 'ready' | 'choose_matrix' | 'choose_comparison' | 'no_counts' | 'raw_reads_available';
+  status: 'ready' | 'choose_matrix' | 'choose_comparison' | 'no_counts' | 'raw_reads_available' | 'unsupported_assay';
   accession?: string; title?: string; filename?: string; message?: string;
+  assay?: string | null; organisms?: string[]; geo_url?: string; alternatives?: string[];
   files?: { name: string }[]; comparisons?: { key: string; levels: string[] }[];
   genes?: number; samples?: number; source_sha256?: string; source_record_sha256?: string;
   group_key?: string; reference_level?: string; test_level?: string;
@@ -165,7 +166,25 @@ export default function RnaSeqWorkflow({ embedded = false }: { embedded?: boolea
       {results.map(item => <div key={item.accession} className="flex flex-wrap items-center justify-between gap-3 border-t border-glass-border pt-3"><span className="text-sm">{item.accession} · {item.title}</span><button disabled={running} onClick={() => run(item.accession)} className="btn-primary disabled:opacity-40">Analyze study</button></div>)}
       {prepared?.status === 'choose_matrix' && <fieldset className="space-y-3"><legend className="text-sm font-semibold">Which count matrix would you like to analyze?</legend>{prepared.files?.map(file => <button key={file.name} disabled={running} onClick={() => run(selectedAccession, file.name)} className="block text-left text-sm text-accent-cyan disabled:opacity-40">{file.name}</button>)}</fieldset>}
       {prepared?.status === 'choose_comparison' && <fieldset className="space-y-3"><legend className="text-sm font-semibold">What would you like to compare?</legend>{prepared.comparisons?.map(choice => <button key={choice.key} disabled={running} onClick={() => run(selectedAccession, prepared.filename, choice.key)} className="block text-left text-sm text-accent-cyan disabled:opacity-40">{choice.key}: {choice.levels.join(' versus ')}</button>)}</fieldset>}
-      {prepared?.status === 'no_counts' && <p role="status" className="text-sm text-warn">{prepared.message}</p>}
+      {(prepared?.status === 'unsupported_assay' || prepared?.status === 'no_counts') && <section className="space-y-3 rounded-lg border border-glass-border bg-surface-1 p-4" aria-live="polite">
+        <div>
+          <p className="text-sm font-semibold text-warn">{prepared.status === 'unsupported_assay' ? 'Study found — but not an RNA-seq study' : 'Study found — no deposited raw counts'}</p>
+          <p className="mt-1 text-sm font-semibold">{prepared.accession}{prepared.title ? ` · ${prepared.title}` : ''}</p>
+          <p className="mt-1 text-xs leading-5 text-text-secondary">
+            {[prepared.assay ? `Assay: ${prepared.assay}` : null,
+              typeof prepared.samples === 'number' ? `${prepared.samples} sample${prepared.samples === 1 ? '' : 's'}` : null,
+              prepared.organisms?.length ? prepared.organisms.join(', ') : null].filter(Boolean).join(' · ')}
+          </p>
+        </div>
+        <p role="status" className="text-sm leading-6">{prepared.message}</p>
+        {Boolean(prepared.alternatives?.length) && <div>
+          <p className="text-xs font-semibold">What you can do instead</p>
+          <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-6 text-text-secondary">
+            {prepared.alternatives?.map(item => <li key={item}>{item}</li>)}
+          </ul>
+        </div>}
+        {prepared.geo_url && <a href={prepared.geo_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm text-accent-cyan">Open {prepared.accession} on NCBI GEO <ArrowSquareOut /></a>}
+      </section>}
       {prepared?.status === 'raw_reads_available' && rawReadFallback && <section className="space-y-3 rounded-lg border border-glass-border bg-surface-1 p-4" aria-live="polite">
         <div><p className="text-sm font-semibold text-warn">Processed count matrix unavailable · raw-read recovery found</p><p className="mt-1 text-sm">{prepared.message}</p></div>
         <div className="grid gap-2 text-sm sm:grid-cols-3">

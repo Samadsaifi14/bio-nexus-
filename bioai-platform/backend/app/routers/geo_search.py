@@ -72,11 +72,41 @@ class AutomaticSelection(BaseModel):
     groups_confirmed: bool = False
 
 
+def _geo_url(accession: str) -> str:
+    return f'https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc={accession}'
+
+
 async def _prepare_automatic(selection: AutomaticSelection):
     async with httpx.AsyncClient(timeout=45) as client:
         series = await fetch_series(client, selection.accession)
         if series.get('workflow_issue'):
-            raise GeoCountsError(series['workflow_issue'])
+            # A real GEO Series whose assay is not RNA-seq (e.g. GSE28, a
+            # 2002 yeast microarray study) is a finding, not a server error:
+            # return what was found and the alternatives instead of a bare
+            # 422 the UI can only show as a generic red error.
+            assay = '; '.join(series.get('experiment_types') or []) or 'not recorded'
+            return {
+                'status': 'unsupported_assay',
+                'accession': series['accession'],
+                'title': series['title'],
+                'assay': assay,
+                'samples': len(series.get('samples') or []),
+                'organisms': series.get('organisms') or [],
+                'geo_url': _geo_url(series['accession']),
+                'analysis_status': 'NOT_EVALUATED',
+                'message': (
+                    f"{series['accession']} was found on NCBI GEO, but it is not an RNA-seq study: "
+                    f"GEO records its assay as \u201c{assay}\u201d. This pipeline runs DESeq2 on raw RNA-seq "
+                    'gene counts, and applying it to microarray intensities or another assay would be '
+                    'scientifically invalid, so no analysis was run. '
+                    + series['workflow_issue']
+                ),
+                'alternatives': [
+                    'Choose an RNA-seq Series (GEO type: Expression profiling by high throughput sequencing) for this workflow.',
+                    'If you already have a raw count matrix for your comparison, upload it in the Counts tab instead.',
+                    'Open the study on NCBI GEO to inspect its samples and deposited files.',
+                ],
+            }, None
         candidates = [f for f in series['files'] if f.get('analysis_eligible') and f.get('scope', 'series') == 'series']
         if not selection.filename:
             raw = [f for f in candidates if re.search(r'raw[._ -]*(?:gene[._ -]*)?counts?', f['name'], re.I)]
@@ -84,7 +114,16 @@ async def _prepare_automatic(selection: AutomaticSelection):
             if len(selected) != 1:
                 return {'status': 'choose_matrix' if selected else 'no_counts', 'accession': series['accession'],
                         'title': series['title'], 'files': selected,
-                        'message': 'Choose the count matrix for your comparison.' if selected else 'GEO has no supported deposited count matrix for this study. Open advanced recovery to inspect archives or raw sequencing reads.'}, None
+                        'samples': len(series.get('samples') or []),
+                        'organisms': series.get('organisms') or [],
+                        'assay': '; '.join(series.get('experiment_types') or []) or None,
+                        'geo_url': _geo_url(series['accession']),
+                        'alternatives': [] if selected else [
+                            'Upload a raw count matrix for this comparison in the Counts tab.',
+                            'Open advanced recovery to inspect archives or raw sequencing reads.',
+                            'Open the study on NCBI GEO to inspect its samples and deposited files.',
+                        ],
+                        'message': 'Choose the count matrix for your comparison.' if selected else f"{series['accession']} was found on NCBI GEO, but GEO has no supported deposited raw count matrix for this study, so DESeq2 cannot run from the accession alone. Processed/normalised values are never rounded into counts."}, None
             filename = selected[0]['name']
         else:
             filename = selection.filename

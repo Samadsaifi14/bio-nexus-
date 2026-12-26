@@ -205,7 +205,7 @@ async def check_status_until_ready(
     # First poll at NCBI's RTOE estimate (at least the once-a-minute
     # guideline), but capped: RTOE can be ~18000s for queued blastp, and
     # sleeping all of it would waste the whole budget without one poll.
-    delay = min(max(60, int(estimated_seconds or 0)), 300)
+    delay = min(max(60, int(estimated_seconds or 0)), 300, max(60, max_wait_seconds // 2))
     while True:
         remaining = deadline - monotonic()
         if remaining <= 0:

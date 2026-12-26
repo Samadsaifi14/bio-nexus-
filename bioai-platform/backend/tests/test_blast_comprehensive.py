@@ -130,7 +130,7 @@ class TestNCBIBlastIntegration:
         result = await run_blast_with_retry(
             HBB_CDS,
             retries=2,
-            max_wait_seconds=300,
+            max_wait_seconds=600,
             program="blastn",
             database="nr",
             hitlist_size=10,
@@ -151,7 +151,7 @@ class TestNCBIBlastIntegration:
         result = await run_blast_with_retry(
             HBB_CDS,
             retries=2,
-            max_wait_seconds=300,
+            max_wait_seconds=600,
             program="blastn",
             database="nr",
             hitlist_size=10,
@@ -474,7 +474,7 @@ class TestBlastReliability:
             result = await run_blast_with_retry(
                 sequence,
                 retries=2,
-                max_wait_seconds=300,
+                max_wait_seconds=600,
                 program="blastn",
                 database="nr",
                 hitlist_size=5,

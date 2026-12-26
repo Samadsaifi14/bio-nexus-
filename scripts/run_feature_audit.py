@@ -111,6 +111,33 @@ def write_junit(path, planned, results):
     ET.ElementTree(suite).write(path, encoding='utf-8', xml_declaration=True)
 
 
+def report_failures(results):
+    """Name every non-passed case where a red run can be read without sign-in.
+
+    GitHub ``::error::`` annotations and the step summary are visible on the
+    run page to anyone, unlike the job log and evidence artifact. Without
+    this, a failing audit reports only per-module counts and the failing
+    tests stay anonymous. Visibility only: no gate, deadline or skip rule
+    changes here.
+    """
+    failures = [(nodeid, row) for nodeid, row in sorted(results.items())
+                if row['status'] != 'passed']
+    for nodeid, row in failures:
+        reason_lines = (row.get('reason') or '').strip().splitlines()
+        first = reason_lines[0][:300] if reason_lines else 'no reason recorded'
+        message = f'{nodeid} — {first}'.replace('%', '%25').replace('\r', '%0D')
+        print(f'::error title=Audit failure::{message}', flush=True)
+    summary_path = os.environ.get('GITHUB_STEP_SUMMARY')
+    if summary_path and failures:
+        with open(summary_path, 'a', encoding='utf-8') as handle:
+            handle.write('\n## Full-feature audit failures\n\n')
+            for nodeid, row in failures:
+                reason_lines = (row.get('reason') or '').strip().splitlines()
+                first = reason_lines[0][:300] if reason_lines else 'no reason recorded'
+                handle.write(f'- `{nodeid}` — {first}\n')
+    return failures
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--outdir', type=Path, required=True)
@@ -189,6 +216,7 @@ def main():
         feature['scientifically_validated'] = False
     write_json(out / 'feature-status.json', features)
     print(json.dumps(summary), flush=True)
+    report_failures(results)
     return 0 if summary['passed'] else 1
 
 

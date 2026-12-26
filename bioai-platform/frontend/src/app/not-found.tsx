@@ -8,7 +8,7 @@ export const metadata: Metadata = {
 
 export default function NotFound() {
   return (
-    <main className="flex min-h-[100dvh] flex-col items-center justify-center gap-6 bg-void px-5 text-center text-text-primary">
+    <main className="flex min-h-[100svh] flex-col items-center justify-center gap-6 bg-void px-5 text-center text-text-primary">
       <Link href="/" className="bn-wordmark" aria-label="BioNexus home">
         <span className="bn-mark" aria-hidden="true">B<span className="bn-mark-dot" /></span>
         <span>BioNexus</span>

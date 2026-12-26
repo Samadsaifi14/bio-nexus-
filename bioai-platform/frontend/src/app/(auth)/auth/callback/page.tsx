@@ -33,7 +33,7 @@ export default function AuthCallback() {
 
   if (error) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-void">
+      <div className="min-h-svh flex items-center justify-center bg-void">
         <motion.div variants={fadeUp} initial={{ y: 24 }} animate="show" className="bg-surface-0 rounded-2xl border border-error/20 p-8 max-w-sm text-center">
           <h2 className="text-lg font-semibold text-error mb-2">Sign in failed</h2>
           <p className="text-sm text-error">{error}</p>
@@ -43,7 +43,7 @@ export default function AuthCallback() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-void">
+    <div className="min-h-svh flex items-center justify-center bg-void">
       <motion.div variants={fadeUp} initial={{ y: 24 }} animate="show" className="text-center">
         <LoaderCircle className="w-8 h-8 text-accent-cyan animate-spin mx-auto mb-4" />
         <p className="text-sm text-text-muted">Completing sign in...</p>

@@ -58,13 +58,13 @@ export default function ReportPage() {
   }
 
   if (loading) return (
-    <div className="flex items-center justify-center min-h-[60vh]">
+    <div className="flex items-center justify-center min-h-[60svh]">
       <LoaderCircle className="w-8 h-8 text-accent-cyan animate-spin" />
     </div>
   );
 
   if (error || !data) return (
-    <div className="flex flex-col items-center justify-center min-h-[60vh] gap-4">
+    <div className="flex flex-col items-center justify-center min-h-[60svh] gap-4">
       <XCircle className="w-12 h-12 text-error" />
       <p className="text-text-secondary">{error || "Report not found"}</p>
       <Link href="/wizard" className="text-accent-cyan text-sm hover:underline">Back to Wizard</Link>

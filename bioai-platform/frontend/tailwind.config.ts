@@ -12,6 +12,14 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
+        // (4) Every neutral shares the sea-glass hue (~160deg): the stock
+        // Tailwind gray scale is remapped so legacy gray-* utilities can
+        // never introduce a blue/neutral-cast surface next to sea-glass.
+        gray: {
+          50: '#f7f8f5', 100: '#eef3ef', 200: '#d6e1d9', 300: '#b5cdbd',
+          400: '#8aa79a', 500: '#647d72', 600: '#4c6761', 700: '#3a524c',
+          800: '#2a403b', 900: '#203c38', 950: '#162b27',
+        },
         // All themed colors are CSS-variable RGB triplets so the same utility
         // resolves per active `data-theme` and opacity modifiers keep working.
         void: 'rgb(var(--bg-void) / <alpha-value>)',
@@ -77,6 +85,14 @@ const config: Config = {
         sans:    ['Trebuchet MS', 'Segoe UI', 'Arial', 'sans-serif'],
       },
       boxShadow: {
+        // (16) Floating surfaces (menus, modals, dialogs) cast a shadow
+        // tinted with the sea-glass ink rgb(32 60 56), not neutral black.
+        // Cards stay flat by identity (--shadow-* tokens remain none).
+        sm: '0 1px 2px rgb(var(--shadow-tint) / 0.08)',
+        md: '0 4px 12px rgb(var(--shadow-tint) / 0.12)',
+        lg: '0 10px 24px rgb(var(--shadow-tint) / 0.16)',
+        xl: '0 18px 40px rgb(var(--shadow-tint) / 0.20)',
+        '2xl': '0 24px 56px rgb(var(--shadow-tint) / 0.26)',
         'glow-cyan':   'var(--shadow-glow-cyan)',
         'glow-purple': 'var(--shadow-glow-purple)',
         'glow-amber':  'var(--shadow-glow-amber)',

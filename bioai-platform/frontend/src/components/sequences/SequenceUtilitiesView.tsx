@@ -40,7 +40,7 @@ function CompositionBars({ comp }: { comp: NonNullable<SequenceUtilitiesResult['
           <span className="w-6 text-right font-mono text-[11px] text-accent-cyan">{c.aa}</span>
           <div className="flex-1 h-2 rounded-full bg-surface-1 overflow-hidden">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-accent-cyan/40 to-accent-cyan/90"
+              className="h-full rounded-full bg-gradient-to-r from-accent-cyan/40 via-accent-cyan/70 to-accent-cyan/90"
               style={{ width: `${Math.max(2, (c.count / max) * 100)}%` }}
             />
           </div>

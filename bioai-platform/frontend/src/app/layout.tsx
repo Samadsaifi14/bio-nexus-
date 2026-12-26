@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { MotionConfig } from 'framer-motion';
 import './globals.css';
 import './scientific-ui.css';
@@ -14,6 +14,14 @@ import { ORG_ID, SITE_NAME, SITE_URL, WEBSITE_ID } from '@/lib/seo';
 const description =
   'Provenance-aware bioinformatics workspace for sequence analysis, structures, docking, NGS/RNA-seq, scientific figures and evidence-backed interpretation.';
 
+// Browser chrome matches the sea-glass canvas; light scheme is the identity.
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  themeColor: '#f7f8f5',
+  colorScheme: 'light',
+};
+
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   applicationName: SITE_NAME,
@@ -27,6 +35,7 @@ export const metadata: Metadata = {
   },
   openGraph: {
     type: 'website',
+    locale: 'en_US',
     url: '/',
     siteName: SITE_NAME,
     title: 'Bio Nexus — Bioinformatics analysis with traceable scientific evidence',

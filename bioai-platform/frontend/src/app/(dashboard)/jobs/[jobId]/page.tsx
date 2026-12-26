@@ -249,7 +249,7 @@ export default function JobPage() {
                 </p>
               </div>
               <div className="h-1.5 rounded-full bg-surface-1 overflow-hidden">
-                <div className="h-full rounded-full bg-accent-cyan transition-all" style={{ width: `${progress || 5}%` }} />
+                <div className="bn-progress-fill h-full w-full rounded-full bg-accent-cyan" style={{ transform: `scaleX(${Math.min(100, Math.max(0, progress || 5)) / 100})` }} />
               </div>
             </div>
           )}

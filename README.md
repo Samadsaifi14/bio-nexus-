@@ -221,6 +221,17 @@ tables/figures scrolling inside their own containers. Internal links are
 checked against the route tree; there is no phone number or public contact
 email on the site, so click-to-call/mailto do not apply yet.
 
+A 17-item design-polish pass (2026-12-26) audited the interface against the
+live site and implemented the genuinely missing items in the sea-glass
+identity: a generated 1200×630 Open Graph/Twitter preview card and
+`theme-color`, full screens in `svh` instead of `dvh`/`vh`, slashed-zero
+tabular figures in code/mono, one-line buttons, a guaranteed visible focus
+ring, a small-text floor (10px→11.5px, 11px→12px), sea-glass-tinted neutral
+and shadow tokens, eased gradient fades, active states that no longer shift
+layout, and one shared page-gutter token. Overlapping avatars do not exist
+in the product and status was already labelled in words; the per-item audit
+table is in [`design.md`](design.md#design-polish-pass-26-december-2026).
+
 ## Performance
 
 Batched queries (no per-ancestor N+1 in the history graph, summary-only job

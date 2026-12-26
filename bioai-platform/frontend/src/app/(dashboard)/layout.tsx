@@ -183,7 +183,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }, [mobileOpen]);
 
   return (
-    <div className="bn-app-shell flex min-h-[100dvh] h-[100dvh] bg-void overflow-hidden">
+    <div className="bn-app-shell flex min-h-[100svh] h-[100svh] bg-void overflow-hidden">
       <motion.aside
         animate={{ width: collapsed ? 72 : 248 }}
         transition={{ duration: reduceMotion ? 0 : 0.34, ease: [0.22, 1, 0.36, 1] }}
@@ -251,7 +251,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         <header
-          className="glass-header bn-app-topbar flex items-center gap-4 px-5 py-3 sm:px-8 flex-shrink-0"
+          className="glass-header bn-app-topbar flex items-center gap-4 px-[var(--page-gutter)] py-3 flex-shrink-0"
         >
           <button
             onClick={() => setMobileOpen(true)}
@@ -270,7 +270,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </header>
 
         <main className="flex-1 overflow-y-auto relative">
-          <div className="relative z-10 mx-auto w-full max-w-7xl px-5 py-8 sm:px-8 lg:py-10">
+          <div className="relative z-10 mx-auto w-full max-w-7xl px-[var(--page-gutter)] py-8 lg:py-10">
             <motion.div key={pathname} initial={reduceMotion ? false : { opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .35, ease: [0.22, 1, 0.36, 1] }}>
               <WorkspaceExperience />
               <ErrorBoundary>{children}</ErrorBoundary>

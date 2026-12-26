@@ -301,7 +301,7 @@ export function RnaSeqExpressionWorkspace({ externalResult }: { externalResult?:
       {expanded && (
         <div className="fixed inset-4 z-50 overflow-auto rounded-2xl border border-glass-border bg-surface-0 p-4 shadow-2xl">
           <div className="mb-3 flex items-center justify-between"><div><p className="text-xs font-semibold text-text-primary">{expanded.name}</p><p className="text-[10px] text-text-muted">Native R-generated artifact</p></div><button onClick={() => setExpanded(null)} className="inline-flex items-center gap-1 rounded-lg border border-glass-border px-3 py-2 text-xs text-text-secondary"><X /> Close</button></div>
-          <div className="rounded-xl bg-white p-4"><img src={expanded.url} alt={expanded.name} className="mx-auto min-h-[70vh] max-h-[85vh] w-full object-contain" /></div>
+          <div className="rounded-xl bg-white p-4"><img src={expanded.url} alt={expanded.name} className="mx-auto min-h-[70svh] max-h-[85svh] w-full object-contain" /></div>
         </div>
       )}
     </section>

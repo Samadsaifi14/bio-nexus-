@@ -892,14 +892,14 @@ export default function PhyloTreeViewer({
 
       {/* SVG */}
       <div className="bg-surface-1 rounded-xl border border-glass-border overflow-hidden select-none"
-        style={{ maxHeight: '75vh' }}>
+        style={{ maxHeight: '75svh' }}>
         <svg
           ref={svgRef}
           viewBox={layout === 'rectangular'
             ? `0 0 ${SVG_W} ${treeData.height}`
             : `0 0 ${CIRC_SIZE} ${CIRC_SIZE}`}
           width="100%"
-          style={{ maxHeight: '70vh', background: treeCanvas, cursor: isDragging ? 'grabbing' : 'grab' }}
+          style={{ maxHeight: '70svh', background: treeCanvas, cursor: isDragging ? 'grabbing' : 'grab' }}
           xmlns="http://www.w3.org/2000/svg"
           onMouseDown={handleMouseDown}
           onMouseMove={handleMouseMove}

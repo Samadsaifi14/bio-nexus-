@@ -161,24 +161,24 @@
     transition: background var(--transition-default), border-color var(--transition-default);
   }
   a.glass:hover, button.glass:hover, a.glass-card:hover, button.glass-card:hover, button.clay:hover, a.liquid-glass:hover { background: var(--glass-bg-hover); border-color: var(--data-card-border-hover); }
-  .glass-sidebar { background: #eaf2ed; border-right: 1px solid var(--data-card-border); }
-  .glass-header { background: #fffffd; border-bottom: 1px solid var(--data-card-border); }
+  .glass-sidebar { background: var(--glass-panel-bg); border-right: 1px solid var(--data-card-border); }
+  .glass-header { background: var(--glass-bg); border-bottom: 1px solid var(--data-card-border); }
   .scrim { background: var(--scrim); }
   a.data-card:hover, button.data-card:hover { border-color: var(--data-card-border-hover); }
   .hud, .hud-legend { background: var(--hud-bg); border: 1px solid var(--hud-border); border-radius: 6px; box-shadow: none; }
   .clay-toggle-track { background: var(--clay-track-bg); border: 1px solid var(--clay-thumb-border); }
   .clay-toggle-thumb { background: var(--clay-thumb-bg); border: 1px solid var(--clay-thumb-border); }
   .clay-slider { appearance: none; height: 6px; border-radius: 3px; background: linear-gradient(90deg, rgb(var(--accent-cyan)) var(--fill, 50%), var(--clay-track) var(--fill, 50%)); }
-  .clay-slider::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fffefa; border: 2px solid rgb(var(--accent-cyan)); cursor: grab; }
-  .clay-slider::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: #fffefa; border: 2px solid rgb(var(--accent-cyan)); cursor: grab; }
+  .clay-slider::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; border-radius: 50%; background: var(--glass-bg); border: 2px solid rgb(var(--accent-cyan)); cursor: grab; }
+  .clay-slider::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: var(--glass-bg); border: 2px solid rgb(var(--accent-cyan)); cursor: grab; }
   .btn-critical, .btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; min-height: 44px; padding: .65rem 1.25rem; border: 1px solid var(--cta-border); border-radius: 10px 4px 10px 4px; background: var(--cta-bg); color: var(--cta-color); font: 700 .875rem 'Trebuchet MS', 'Segoe UI', Arial, sans-serif; transition: background var(--transition-fast), transform var(--transition-standard); }
   .btn-critical:hover:not(:disabled), .btn-primary:hover { background: var(--cta-bg-hover); transform: translateY(-2px); }
   .btn-critical:disabled, .btn-primary:disabled { opacity: .5; cursor: not-allowed; }
-  .btn-critical-danger { background: var(--cta-danger-bg); border-color: var(--cta-danger-bg); color: #fffefa; }
+  .btn-critical-danger { background: var(--cta-danger-bg); border-color: var(--cta-danger-bg); color: var(--glass-bg); }
   .btn-critical-danger:hover:not(:disabled) { background: var(--cta-danger-bg-hover); }
-  .btn-ghost { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; min-height: 44px; padding: .65rem 1.25rem; border: 1px solid var(--data-card-border); border-radius: 10px 4px 10px 4px; background: #fffffd; color: rgb(var(--text-primary)); font-size: .875rem; transition: background var(--transition-fast), border-color var(--transition-fast); }
+  .btn-ghost { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; min-height: 44px; padding: .65rem 1.25rem; border: 1px solid var(--data-card-border); border-radius: 10px 4px 10px 4px; background: var(--glass-bg); color: rgb(var(--text-primary)); font-size: .875rem; transition: background var(--transition-fast), border-color var(--transition-fast); }
   .btn-ghost:hover { background: #edf0e9; border-color: var(--data-card-border-hover); }
-  .input-flat, .input-glass { width: 100%; min-height: 42px; padding: .65rem .875rem; background: #fffefa; border: 1px solid var(--data-card-border); border-radius: 5px; color: rgb(var(--text-primary)); font-size: .875rem; outline: none; }
+  .input-flat, .input-glass { width: 100%; min-height: 42px; padding: .65rem .875rem; background: var(--glass-bg); border: 1px solid var(--data-card-border); border-radius: 5px; color: rgb(var(--text-primary)); font-size: .875rem; outline: none; }
   .input-flat:focus, .input-glass:focus { border-color: rgb(var(--accent-cyan)); outline: 2px solid var(--accent-cyan-20); outline-offset: 1px; }
   .nav-item { position: relative; display: flex; align-items: center; gap: .75rem; min-height: 42px; padding: .6rem .75rem; border-radius: 5px; color: rgb(var(--text-secondary)); font-size: .875rem; font-weight: 500; transition: color var(--transition-fast), background var(--transition-fast); }
   .nav-item:hover { color: rgb(var(--text-primary)); background: #daeae0; }
@@ -236,11 +236,11 @@ button:active:not(:disabled), a.btn-primary:active {
   display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
   min-height: 44px; padding: .65rem 1.25rem;
   border: 1px solid var(--data-card-border); border-radius: var(--radius-control);
-  background: #fffffd; color: rgb(var(--text-primary));
+  background: var(--glass-bg); color: rgb(var(--text-primary));
   font: 600 .875rem 'Trebuchet MS', 'Segoe UI', Arial, sans-serif;
   transition: background var(--transition-fast), border-color var(--transition-fast), transform var(--transition-standard);
 }
-.btn-secondary:hover:not(:disabled) { background: #f1f6f2; border-color: var(--data-card-border-hover); }
+.btn-secondary:hover:not(:disabled) { background: var(--glass-bg-hover); border-color: var(--data-card-border-hover); }
 .btn-secondary:disabled { opacity: .5; cursor: not-allowed; }
 .input-flat, .input-glass, .scientific-select { border-radius: var(--radius-control); }
 .nav-item { border-radius: var(--radius-inner); }
@@ -259,7 +259,7 @@ button:active:not(:disabled), a.btn-primary:active {
 .ngs-stepper-dot {
   display: inline-flex; align-items: center; justify-content: center;
   width: 24px; height: 24px; border-radius: 999px;
-  border: 1px solid var(--data-card-border); background: #fffffd;
+  border: 1px solid var(--data-card-border); background: var(--glass-bg);
   font-size: .72rem; font-weight: 700;
 }
 .ngs-stepper li.is-current .ngs-stepper-dot {
@@ -269,7 +269,7 @@ button:active:not(:disabled), a.btn-primary:active {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--space-1); margin-top: var(--space-5);
   padding: var(--space-1); border: 1px solid var(--data-card-border);
-  border-radius: var(--radius-card); background: #f1f6f2;
+  border-radius: var(--radius-card); background: var(--glass-bg-hover);
 }
 .ngs-segment {
   display: inline-flex; align-items: center; justify-content: center; gap: .45rem;
@@ -278,7 +278,7 @@ button:active:not(:disabled), a.btn-primary:active {
   transition: background var(--transition-fast), color var(--transition-fast), transform var(--transition-standard);
 }
 .ngs-segment:hover { color: rgb(var(--text-primary)); }
-.ngs-segment.is-active { background: #fffffd; color: rgb(var(--text-primary)); box-shadow: inset 0 0 0 1px var(--data-card-border); }
+.ngs-segment.is-active { background: var(--glass-bg); color: rgb(var(--text-primary)); box-shadow: inset 0 0 0 1px var(--data-card-border); }
 .ngs-pipeline {
   display: flex; flex-wrap: wrap; align-items: stretch;
   gap: var(--space-2); margin-top: var(--space-5);
@@ -287,7 +287,7 @@ button:active:not(:disabled), a.btn-primary:active {
 .ngs-stage {
   flex: 1; min-width: 0; height: 100%;
   padding: var(--space-3); border: 1px solid var(--data-card-border);
-  border-radius: var(--radius-inner); background: #f7f8f5; text-align: left;
+  border-radius: var(--radius-inner); background: var(--scroll-track); text-align: left;
 }
 .ngs-stage.is-skipped { opacity: .62; border-style: dashed; }
 .ngs-stage-skip { display: inline-block; width: 14px; text-align: center; color: rgb(var(--text-muted)); }
@@ -299,7 +299,7 @@ button:active:not(:disabled), a.btn-primary:active {
   position: sticky; top: var(--space-3); z-index: 20;
   display: flex; gap: var(--space-1); overflow-x: auto;
   padding: var(--space-1); border: 1px solid var(--data-card-border);
-  border-radius: 999px; background: #fffffd;
+  border-radius: 999px; background: var(--glass-bg);
   scrollbar-width: none;
 }
 .ngs-result-tabs::-webkit-scrollbar { display: none; }
@@ -309,4 +309,87 @@ button:active:not(:disabled), a.btn-primary:active {
   color: rgb(var(--text-secondary));
   transition: background var(--transition-fast), color var(--transition-fast), transform var(--transition-standard);
 }
-.ngs-result-tab:hover { background: #f1f6f2; color: rgb(var(--text-primary)); }
+.ngs-result-tab:hover { background: var(--glass-bg-hover); color: rgb(var(--text-primary)); }
+
+/* ── Design-polish pass (2026-12-26) ─────────────────────────────────────
+   Sea-glass identity preserved. Each rule maps to one audited polish item;
+   see design.md "Design-polish pass" for the per-item audit table. */
+:root {
+  /* (1) One page gutter: header, main and landing share the same edge. */
+  --page-gutter: 20px;
+  /* (6) Eased fade stops — multi-stop so no hard fade line is visible. */
+  --fade-eased-x: linear-gradient(to right,
+    transparent 0, rgb(0 0 0 / .35) 12px, rgb(0 0 0 / .75) 24px,
+    rgb(0 0 0 / .95) 36px, #000 48px, #000 calc(100% - 48px),
+    rgb(0 0 0 / .95) calc(100% - 36px), rgb(0 0 0 / .75) calc(100% - 24px),
+    rgb(0 0 0 / .35) calc(100% - 12px), transparent 100%);
+  /* (16) Shadows tinted with the sea-glass ink, never neutral black. */
+  --shadow-tint: 32 60 56;
+}
+@media (min-width: 640px) { :root { --page-gutter: 32px; } }
+
+/* (5) Buttons stay on one line; icons never squash. */
+.btn-primary, .btn-critical, .btn-ghost, .btn-secondary, .bn-button,
+.bn-shell-action, .ngs-segment, .ngs-result-tab, .scientific-chip {
+  white-space: nowrap;
+}
+.btn-primary svg, .btn-critical svg, .btn-ghost svg, .btn-secondary svg,
+.bn-button svg, .bn-shell-action svg { flex: none; }
+
+/* (7) Slashed zero + tabular figures wherever code/mono is shown, so 0 and
+   O (and accession digits) cannot be confused. */
+code, pre, kbd, samp, .font-mono {
+  font-variant-numeric: tabular-nums slashed-zero;
+  font-feature-settings: "kern" 1, "liga" 1, "tnum" 1, "zero" 1;
+}
+
+/* (11) Visible focus ring always wins — including inputs that carry
+   outline-none / focus:outline-none utilities with only a border change. */
+:root :focus-visible {
+  outline: 2px solid rgb(var(--accent-cyan));
+  outline-offset: 2px;
+}
+
+/* (12) Nothing scrolls sideways: wide code/tables scroll inside their own
+   box, long identifiers wrap instead of pushing the page. */
+pre { overflow-x: auto; max-width: 100%; }
+table { max-width: 100%; }
+.data-card, .glass-card, .glass-panel { overflow-wrap: break-word; }
+
+/* (13) Small-text floor: 10px labels render at 11.5px, 11px at 12px.
+   (206 + 173 usages; a floor beats editing every call site and keeps
+   dense scientific tables dense.) */
+[class*="text-[10px]"] { font-size: 11.5px; }
+[class*="text-[11px]"] { font-size: 12px; }
+.badge { font-size: .75rem; }
+
+/* (9) Active/highlighted states stick out with inset bars and weight —
+   never with padding or border-width changes that shift layout. */
+.nav-item.active { box-shadow: inset 3px 0 0 rgb(var(--accent-cyan)); }
+.ngs-result-tab.is-active, .ngs-result-tab[aria-current="true"] {
+  background: var(--cta-bg); color: var(--cta-color); font-weight: 700;
+}
+.ngs-segment.is-active { box-shadow: inset 0 0 0 1px var(--data-card-border-hover), inset 0 -3px 0 rgb(var(--accent-cyan)); }
+
+/* (6) Scrollable tab strip fades with eased stops at both edges. */
+.ngs-result-tabs {
+  -webkit-mask-image: var(--fade-eased-x);
+  mask-image: var(--fade-eased-x);
+}
+
+/* (3) Motion stays on the compositor: hover states animate transform /
+   opacity / colour only (padding- and gap-animated hovers removed in
+   experience.css). Progress fills scale instead of animating width. */
+.bn-progress-fill {
+  transform-origin: left center;
+  transition: transform var(--motion-standard);
+  will-change: transform;
+}
+
+/* (17) Hanging quote marks for block quotations (Safari/Chrome support
+   hanging-punctuation; text-indent is the fallback). No testimonial or
+   pull-quote surface exists yet — this is the base style when one lands. */
+blockquote {
+  hanging-punctuation: first last;
+  text-indent: -0.45em;
+}

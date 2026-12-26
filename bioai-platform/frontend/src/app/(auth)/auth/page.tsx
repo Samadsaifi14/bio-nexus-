@@ -17,7 +17,7 @@ export default function AuthPage() {
     if (!loading && (user || isGuest)) router.replace('/analyze');
   }, [user, isGuest, loading, router]);
 
-  if (loading) return <div className="min-h-[100dvh] flex items-center justify-center bg-void" role="status"><CircleNotch className="w-8 h-8 text-accent-cyan animate-spin" aria-hidden="true" /><span className="sr-only">Loading sign in</span></div>;
+  if (loading) return <div className="min-h-[100svh] flex items-center justify-center bg-void" role="status"><CircleNotch className="w-8 h-8 text-accent-cyan animate-spin" aria-hidden="true" /><span className="sr-only">Loading sign in</span></div>;
 
   return <main className="bn-auth-page">
     <section className="bn-auth-story" aria-labelledby="auth-story-title">

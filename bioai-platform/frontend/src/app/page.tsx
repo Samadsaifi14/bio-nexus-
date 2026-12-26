@@ -47,11 +47,11 @@ export default function LandingPage() {
   const inView = reduceMotion ? undefined : { once: true, amount: 0.16 as const };
 
   return (
-    <main className="bn-landing bn-immersive-landing min-h-[100dvh] bg-void text-text-primary">
+    <main className="bn-landing bn-immersive-landing min-h-[100svh] bg-void text-text-primary">
       <WebGLCursor />
       <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:bg-accent-cyan focus:px-4 focus:py-3 focus:text-surface-0">Skip to content</a>
       <header className="bn-site-header">
-        <nav aria-label="Main navigation" className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
+        <nav aria-label="Main navigation" className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-[var(--page-gutter)] py-4">
           <Link href="/" className="bn-wordmark" aria-label="BioNexus home"><span className="bn-mark" aria-hidden="true">B<span className="bn-mark-dot" /></span><span>BioNexus</span></Link>
           <div className="flex items-center gap-3 sm:gap-8">
             <Link href="#methods" className="bn-nav-link hidden sm:inline-flex">Methods</Link>
@@ -62,7 +62,7 @@ export default function LandingPage() {
           </div>
         </nav>
         {menuOpen && (
-          <nav aria-label="Mobile navigation" className="mx-auto flex max-w-7xl flex-col gap-1 px-5 pb-4 sm:hidden">
+          <nav aria-label="Mobile navigation" className="mx-auto flex max-w-7xl flex-col gap-1 px-[var(--page-gutter)] pb-4 sm:hidden">
             <Link href="#methods" className="bn-nav-link py-2" onClick={() => setMenuOpen(false)}>Methods</Link>
             <Link href="#principles" className="bn-nav-link py-2" onClick={() => setMenuOpen(false)}>How it works</Link>
             <Link href="/auth" className="bn-nav-link py-2" onClick={() => setMenuOpen(false)}>Sign in</Link>
@@ -76,7 +76,7 @@ export default function LandingPage() {
         <ImmersiveStory />
 
         <section id="methods" className="bn-methods-section">
-          <div className="mx-auto max-w-7xl px-5 py-20 sm:px-8 lg:py-28">
+          <div className="mx-auto max-w-7xl px-[var(--page-gutter)] py-20 lg:py-28">
             <motion.div variants={reveal} initial={reduceMotion ? false : "hidden"} whileInView="visible" viewport={inView} transition={{ duration: .6 }} className="bn-section-heading">
               <div><p className="bn-kicker">Research methods</p><h2>Start with the question.</h2></div>
               <p>Choose a method to see the input, the evidence it can show, and the boundary that matters when interpreting it.</p>
@@ -107,7 +107,7 @@ export default function LandingPage() {
         </section>
 
         <section id="principles" className="bn-principles-section">
-          <div className="mx-auto grid max-w-7xl gap-12 px-5 py-20 sm:px-8 lg:grid-cols-[.85fr_1.15fr] lg:gap-24 lg:py-28">
+          <div className="mx-auto grid max-w-7xl gap-12 px-[var(--page-gutter)] py-20 lg:grid-cols-[.85fr_1.15fr] lg:gap-24 lg:py-28">
             <motion.div variants={reveal} initial={reduceMotion ? false : "hidden"} whileInView="visible" viewport={inView} transition={{ duration: .6 }}><p className="bn-kicker">The way we work</p><h2 className="bn-principles-title">Make room for the <em>why</em> behind a result.</h2><p className="mt-6 max-w-[42ch] leading-7 text-text-secondary">An output becomes useful when you can see where it came from and what it cannot tell you.</p></motion.div>
             <div className="bn-principles-list">
               {[
@@ -118,9 +118,9 @@ export default function LandingPage() {
             </div>
           </div>
         </section>
-        <section className="bn-final-cta"><div className="mx-auto flex max-w-7xl flex-col justify-between gap-8 px-5 py-16 sm:px-8 md:flex-row md:items-end"><div><p className="bn-kicker">Your next question</p><h2>Take it into the workspace.</h2><p className="mt-3 text-sm text-text-secondary">Browse methods or start with a guided path.</p></div><Link href="/analyze" className="bn-button bn-button-primary self-start">Open workspace <ArrowUpRight size={18} aria-hidden="true" /></Link></div></section>
+        <section className="bn-final-cta"><div className="mx-auto flex max-w-7xl flex-col justify-between gap-8 px-[var(--page-gutter)] py-16 md:flex-row md:items-end"><div><p className="bn-kicker">Your next question</p><h2>Take it into the workspace.</h2><p className="mt-3 text-sm text-text-secondary">Browse methods or start with a guided path.</p></div><Link href="/analyze" className="bn-button bn-button-primary self-start">Open workspace <ArrowUpRight size={18} aria-hidden="true" /></Link></div></section>
       </div>
-      <footer className="bn-footer"><div className="mx-auto flex max-w-7xl flex-col justify-between gap-4 px-5 py-8 sm:flex-row sm:px-8"><span>BioNexus · Built at Jamia Millia Islamia</span><div className="flex gap-6"><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link><Link href="/auth">Sign in</Link><span>© {new Date().getFullYear()} BioNexus</span></div></div></footer>
+      <footer className="bn-footer"><div className="mx-auto flex max-w-7xl flex-col justify-between gap-4 px-[var(--page-gutter)] py-8 sm:flex-row"><span>BioNexus · Built at Jamia Millia Islamia</span><div className="flex gap-6"><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link><Link href="/auth">Sign in</Link><span>© {new Date().getFullYear()} BioNexus</span></div></div></footer>
       <JsonLd data={{ "@context": "https://schema.org", "@type": "WebPage", "@id": WEBPAGE_ID, url: `${SITE_URL}/`, name: "BioNexus: Bioinformatics research workspace", isPartOf: { "@id": WEBSITE_ID }, about: { "@id": SOFTWARE_ID }, mainEntity: { "@type": "SoftwareApplication", "@id": SOFTWARE_ID, name: SITE_NAME, applicationCategory: "ScienceApplication", applicationSubCategory: "Bioinformatics", operatingSystem: "Web", url: `${SITE_URL}/`, description: "Bioinformatics workspace for sequencing, sequence analysis and structural methods with result and provenance views.", featureList: ["NGS exploratory analysis and production planning", "BLAST similarity search", "Molecular docking", "Molecular dynamics", "Scientific result workspace"], creator: { "@id": ORG_ID } } }} />
     </main>
   );

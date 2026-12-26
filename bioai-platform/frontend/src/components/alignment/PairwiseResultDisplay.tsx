@@ -72,7 +72,7 @@ function CoverageStrip({
       <span className="w-10 shrink-0 text-[10px] uppercase tracking-wider text-text-muted">{label}</span>
       <div className="h-1.5 flex-1 rounded-full bg-surface-1 overflow-hidden relative">
         <div
-          className="absolute inset-y-0 rounded-full bg-gradient-to-r from-accent-cyan/40 to-accent-cyan/80"
+          className="absolute inset-y-0 rounded-full bg-gradient-to-r from-accent-cyan/40 via-accent-cyan/65 to-accent-cyan/80"
           style={{ left: `${left}%`, width: `${covered}%` }}
         />
       </div>

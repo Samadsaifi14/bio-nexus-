@@ -34,7 +34,7 @@ export default function SharedResultPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-void">
+      <div className="min-h-svh flex items-center justify-center bg-void">
         <LoaderCircle className="w-8 h-8 text-accent-cyan animate-spin" />
       </div>
     );
@@ -42,7 +42,7 @@ export default function SharedResultPage() {
 
   if (error || !job) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-void">
+      <div className="min-h-svh flex items-center justify-center bg-void">
         <div className="bg-surface-0 rounded-2xl border border-glass-border p-8 text-center max-w-sm">
           <Dna className="w-12 h-12 text-text-muted mx-auto mb-4" />
           <h2 className="text-lg font-semibold text-text-primary mb-2">Not Found</h2>
@@ -55,7 +55,7 @@ export default function SharedResultPage() {
   const context = job.context_json;
 
   return (
-    <div className="min-h-screen bg-void">
+    <div className="min-h-svh bg-void">
       <div className="max-w-5xl mx-auto px-6 py-8">
         <div className="flex items-center gap-2 mb-6">
           <Dna className="w-7 h-7 text-accent-cyan" />

@@ -437,8 +437,8 @@ export default function SequencingPage() {
                   </div>
                   <div className="w-full h-2 rounded-full bg-surface-1 overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-accent-cyan transition-all"
-                      style={{ width: `${(result.result.alignment.mapped_reads / result.result.alignment.total_alignments * 100)}%` }}
+                      className="bn-progress-fill h-full w-full rounded-full bg-accent-cyan"
+                      style={{ transform: `scaleX(${Math.min(1, Math.max(0, result.result.alignment.mapped_reads / result.result.alignment.total_alignments))})` }}
                     />
                   </div>
                 </div>

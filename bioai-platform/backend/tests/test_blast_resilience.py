@@ -371,12 +371,19 @@ def asyncio_run(coro):
 
 
 class TestUnreasonableRtoeBails:
-    """Do not poll beyond the budget or resubmit a queued request with a huge RTOE."""
+    """A huge RTOE estimate must not abandon an accepted RID unpolled.
+
+    NCBI reports RTOE ~18,000s for programmatic blastp (reproduced
+    2026-12-26) while other searches finish in a minute; the estimate is
+    not a deadline. Poll for the full caller budget, never resubmit or
+    switch to sync mode, and report TIMEOUT with the RID if the search
+    genuinely does not complete in budget.
+    """
 
     async def _huge_rtoe_submit(self, *args, **kwargs):
         return {"rid": "RID9", "estimated_seconds": 2300}
 
-    def test_huge_rtoe_returns_error_without_polling(self, monkeypatch, fake_clock):
+    def test_huge_rtoe_polls_full_budget_then_times_out(self, monkeypatch, fake_clock):
         monkeypatch.setattr(ncbi_blast, "submit_blast", self._huge_rtoe_submit)
         called = {"submit_sync": False, "check": False}
 
@@ -386,19 +393,19 @@ class TestUnreasonableRtoeBails:
 
         async def fake_check(*a, **k):
             called["check"] = True
-            return {"status": "READY", "rid": "x"}
+            assert k["max_wait_seconds"] == 600, "caller budget must be honoured, not capped at 300"
+            return {"status": "TIMEOUT", "rid": a[0]}
 
         monkeypatch.setattr(ncbi_blast, "submit_blast_sync", fake_sync)
         monkeypatch.setattr(ncbi_blast, "check_status_until_ready", fake_check)
 
         result = asyncio_run(ncbi_blast.run_blast_with_retry("MEEPQSDPSVEPPL", max_wait_seconds=600))
         assert "error" in result, result
-        assert "2300" in result["error"], result["error"]
         assert result["rid"] == "RID9"
         assert result["status"] == "TIMEOUT"
         assert result["search_complete"] is False
         assert not called["submit_sync"], "sync mode must not be attempted on huge RTOE"
-        assert not called["check"], "must not poll after bailing on huge RTOE"
+        assert called["check"], "must poll the accepted RID despite the huge RTOE estimate"
 
     def test_reasonable_rtoe_still_polls(self, monkeypatch, fake_clock):
         async def good_submit(self, *args, **kwargs):

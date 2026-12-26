@@ -61,6 +61,18 @@ BLAST_TEST_SEQUENCES = [
     },
 ]
 
+# Human HBB coding sequence for live NCBI blastn roundtrips.
+# NCBI's URL API queues programmatic blastp for hours (RTOE 17,996s
+# reproduced 2026-12-26; median ~6h in published benchmarks) while blastn
+# completes in about a minute (RTOE 30s, READY at first poll). Production
+# blastp therefore routes local Swiss-Prot BLAST+ first, then EBI, with NCBI
+# as last fallback; blastp completion is proven by the local/EBI tests.
+# The live NCBI cases below prove submit -> poll -> fetch -> parse against
+# the real NCBI service using the program it actually serves in budget.
+HBB_CDS = (
+    "ATGGTGCATCTGACTCCTGAGGAGAAGTCTGCCGTTACTGCCCTGTGGGGCAAGGTGAACGTGGATGAAGTTGGTGGTGAGGCCCTGGGCAGGCTGCTGGTGGTCTACCCTTGGACCCAGAGGTTCTTTGAGTCCTTTGGGGATCTGTCCACTCCTGATGCTGTTATGGGCAACCCTAAGGTGAAGGCTCATGGCAAGAAAGTGCTCGGTGCCTTTAGTGATGGCCTGGCTCACCTGGACAACCTCAAGGGCACCTTTGCCACACTGAGTGAGCTGCACTGTGACAAGCTGCACGTGGATCCTGAGAACTTCAGGCTCCTGGGCAACGTGCTGGTCTGTGTGCTGGCCCATCACTTTGGCAAAGAATTCACCCCACCAGTGCAGGCTGCCTATCAGAAAGTGGTGGCTGGTGTGGCTAATGCCCTGGCCCACAAGTATCACTAA"
+)
+
 # DNA sequence for blastn testing
 DNA_TEST_SEQUENCES = [
     {
@@ -112,15 +124,15 @@ class TestNCBIBlastIntegration:
 
     @pytest.mark.asyncio
     async def test_ncbi_blast_full_roundtrip_short_seq(self):
-        """Full roundtrip: submit → poll → fetch results for crambin fragment."""
+        """Full roundtrip: submit → poll → fetch results (blastn; see HBB_CDS note)."""
         from app.integrations.ncbi.blast import run_blast_with_retry
 
         result = await run_blast_with_retry(
-            "TTCCPSIVARSNFNVCRLPG",
+            HBB_CDS,
             retries=2,
             max_wait_seconds=300,
-            program="blastp",
-            database="swissprot",
+            program="blastn",
+            database="nr",
             hitlist_size=10,
         )
 
@@ -132,16 +144,16 @@ class TestNCBIBlastIntegration:
 
     @pytest.mark.asyncio
     async def test_ncbi_blast_parse_xml(self):
-        """Verify XML parsing of NCBI BLAST results."""
+        """Verify XML parsing of live NCBI BLAST results (blastn; see HBB_CDS note)."""
         from app.integrations.ncbi.blast import run_blast_with_retry
         from app.integrations.ncbi.parser import parse_blast_xml
 
         result = await run_blast_with_retry(
-            "MVHLTPEEKSAVTALWGKVNVDEVGGEALGRLLVVYPWTQRFFESFGDLSTPDAVMGNPKVKAHGKKVLGAFSDGLAHLDNLKGTFATLSELHCDKLHVDPENFRLLGNVLVCVLAHHFGKEFTPPVQAAYQKVVAGVANALAHKYH",
+            HBB_CDS,
             retries=2,
             max_wait_seconds=300,
-            program="blastp",
-            database="swissprot",
+            program="blastn",
+            database="nr",
             hitlist_size=10,
         )
 
@@ -446,11 +458,16 @@ class TestBlastReliability:
 
     @pytest.mark.asyncio
     async def test_consecutive_blast_runs(self):
-        """Run BLAST 3 times with the same sequence — should all succeed or all fail consistently."""
+        """Run BLAST 3 times with the same sequence — should all succeed or all fail consistently.
+
+        blastn against nr (see HBB_CDS note): NCBI queues programmatic
+        blastp for hours, so consecutive blastp completion cannot be a
+        reliability signal; blastp completion is proven locally/via EBI.
+        """
         from app.integrations.ncbi.blast import run_blast_with_retry
         from app.integrations.ncbi.parser import parse_blast_xml
 
-        sequence = "TTCCPSIVARSNFNVCRLPG"
+        sequence = HBB_CDS
         results = []
 
         for i in range(3):
@@ -458,8 +475,8 @@ class TestBlastReliability:
                 sequence,
                 retries=2,
                 max_wait_seconds=300,
-                program="blastp",
-                database="swissprot",
+                program="blastn",
+                database="nr",
                 hitlist_size=5,
             )
             results.append(result)

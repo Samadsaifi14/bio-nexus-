@@ -202,7 +202,10 @@ async def check_status_until_ready(
     """
     deadline = monotonic() + max_wait_seconds
     consecutive_failures = 0
-    delay = max(60, estimated_seconds)
+    # Poll once a minute (NCBI's guideline maximum). Sleeping the whole RTOE
+    # first wastes the budget: RTOE is a conservative queue estimate, and
+    # searches routinely finish well before it.
+    delay = 60
     while True:
         remaining = deadline - monotonic()
         if remaining <= 0:
@@ -248,7 +251,9 @@ async def _run_blast_attempts(
     # fallback, so bound the wait without rejecting valid accepted RIDs just
     # because NCBI reports a queue estimate over an arbitrary threshold.
     retries = min(max(int(retries), 0), 1)
-    max_wait_seconds = min(max(int(max_wait_seconds), 60), 300)
+    # Honour the caller's budget (production passes 600/900s); the old silent
+    # 300s cap abandoned searches the caller had budgeted to wait for.
+    max_wait_seconds = min(max(int(max_wait_seconds), 60), 900)
     HARD_DEADLINE_S = max_wait_seconds + 120
 
     import time
@@ -301,13 +306,15 @@ async def _run_blast_attempts(
             last_error = f"BLAST: insufficient time remaining ({remaining:.0f}s) for poll"
             continue
         if est > per_attempt_budget:
+            # RTOE is an estimate, not a deadline: NCBI reports ~18,000s for
+            # programmatic blastp while other searches finish in a minute.
+            # Poll for the full budget instead of abandoning an accepted RID
+            # on the estimate alone; TIMEOUT below still reports honestly
+            # if the search genuinely does not complete in budget.
             logger.warning(
-                "BLAST RTOE=%ds exceeds remaining poll budget (%ds); retaining RID=%s without resubmission",
+                "BLAST RTOE=%ds exceeds poll budget (%ds); polling RID=%s for the full budget anyway",
                 est, per_attempt_budget, rid,
             )
-            return {"error": f"NCBI estimated {est}s queue time exceeds the {per_attempt_budget}s poll budget",
-                    "status": "TIMEOUT", "rid": rid, "estimated_seconds": est,
-                    "search_complete": False}
 
         try:
             status_result = await check_status_until_ready(
@@ -362,7 +369,7 @@ async def run_blast_with_retry(
     Poll counters alone do not include HTTP retries or result downloads.
     Cancellation of this enclosing task also cancels the active HTTP request.
     """
-    poll_budget = min(max(int(max_wait_seconds), 60), 300)
+    poll_budget = min(max(int(max_wait_seconds), 60), 900)
     hard_budget = poll_budget + 120
     try:
         return await asyncio.wait_for(

@@ -122,19 +122,27 @@ def report_failures(results):
     """
     failures = [(nodeid, row) for nodeid, row in sorted(results.items())
                 if row['status'] != 'passed']
+
+    def describe(row):
+        # Reason is a traceback: first line is a frame, last line is the
+        # actual exception. Name both so the annotation is actionable.
+        lines = [line.strip() for line in (row.get('reason') or '').splitlines()
+                 if line.strip()]
+        if not lines:
+            return 'no reason recorded'
+        if len(lines) == 1:
+            return lines[0][:300]
+        return f'{lines[0][:150]} … {lines[-1][:300]}'
+
     for nodeid, row in failures:
-        reason_lines = (row.get('reason') or '').strip().splitlines()
-        first = reason_lines[0][:300] if reason_lines else 'no reason recorded'
-        message = f'{nodeid} — {first}'.replace('%', '%25').replace('\r', '%0D')
+        message = f'{nodeid} — {describe(row)}'.replace('%', '%25').replace('\r', '%0D')
         print(f'::error title=Audit failure::{message}', flush=True)
     summary_path = os.environ.get('GITHUB_STEP_SUMMARY')
     if summary_path and failures:
         with open(summary_path, 'a', encoding='utf-8') as handle:
             handle.write('\n## Full-feature audit failures\n\n')
             for nodeid, row in failures:
-                reason_lines = (row.get('reason') or '').strip().splitlines()
-                first = reason_lines[0][:300] if reason_lines else 'no reason recorded'
-                handle.write(f'- `{nodeid}` — {first}\n')
+                handle.write(f'- `{nodeid}` — {describe(row)}\n')
     return failures
 
 

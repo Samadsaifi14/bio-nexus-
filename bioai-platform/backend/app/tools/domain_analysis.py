@@ -7,6 +7,7 @@ functional sites, PTMs, topology, motifs, variants, GO terms, pathways).
 Provides the shared analysis functions used by both the standalone router
 and the pipeline_v2 orchestrator.
 """
+import asyncio
 import hashlib
 import re
 import httpx
@@ -15,7 +16,11 @@ from typing import Any
 from app.config import settings
 from app.services.cache import cache_get, cache_set
 
-INTERPRO_API = "https://www.ebi.ac.uk/interpro/api/entry/all/protein/UniProt/{accession}/?format=json&page_size=50"
+# page_size=50 makes InterPro's server-side query time out (HTTP 408
+# "Query timed out", reproduced 2026-12-26 on P00698: 50 -> 408 every time,
+# 20 -> 200). Use 20 and follow the API's `next` pagination instead.
+INTERPRO_API = "https://www.ebi.ac.uk/interpro/api/entry/all/protein/UniProt/{accession}/?format=json&page_size=20"
+_TRANSIENT_STATUS = {408, 429, 500, 502, 503, 504}
 UNIPROT_API = "https://rest.uniprot.org/uniprotkb/{accession}.json"
 SCANPROSITE_URL = "https://prosite.expasy.org/cgi-bin/prosite/scanprosite/PSScan.cgi"
 INTERPRO_ENTRY_API = "https://www.ebi.ac.uk/interpro/api/entry/prosite/{signature}/"
@@ -29,11 +34,36 @@ def _clean_sequence(sequence: str) -> str:
     return "".join(c for c in _sanitize(sequence) if c.isalpha())
 
 
+async def _get_json_with_retry(client: httpx.AsyncClient, url: str) -> httpx.Response:
+    """GET with bounded retry on transient provider failures.
+
+    InterPro/UniProt intermittently answer 408/429/5xx or time out; a single
+    attempt turned those into a hard 502 for the whole domain analysis.
+    Non-transient statuses return immediately for the caller to handle.
+    """
+    last_exc: Exception | None = None
+    for attempt in range(4):
+        try:
+            resp = await client.get(url)
+        except (httpx.TimeoutException, httpx.TransportError) as exc:
+            last_exc = exc
+        else:
+            if resp.status_code not in _TRANSIENT_STATUS:
+                return resp
+            last_exc = httpx.HTTPStatusError(
+                f"Transient provider status {resp.status_code} for {url}",
+                request=resp.request, response=resp)
+        if attempt < 3:
+            await asyncio.sleep(2 * (attempt + 1))
+    assert last_exc is not None
+    raise last_exc
+
+
 async def fetch_uniprot_raw(accession: str) -> dict:
     """Fetch raw UniProt JSON for an accession."""
     accession = _sanitize(accession)
     async with httpx.AsyncClient(timeout=30) as client:
-        resp = await client.get(UNIPROT_API.format(accession=accession))
+        resp = await _get_json_with_retry(client, UNIPROT_API.format(accession=accession))
         if resp.status_code in (400, 404):
             return {}
         resp.raise_for_status()
@@ -47,18 +77,26 @@ async def fetch_uniprot_raw(accession: str) -> dict:
 async def fetch_interpro_domains(accession: str) -> dict:
     """Fetch domain annotations from InterPro (Pfam, SMART, PROSITE, CDD, PANTHER, PRINTS)."""
     accession = _sanitize(accession)
-    url = INTERPRO_API.format(accession=accession)
+    url: str | None = INTERPRO_API.format(accession=accession)
+    results: list[dict] = []
     async with httpx.AsyncClient(timeout=30) as client:
-        r = await client.get(url)
-        if r.status_code == 404:
-            return {"uniprot_accession": accession, "sequence_length": 0, "domains": []}
-        r.raise_for_status()
-        data = r.json()
+        # Follow cursor pagination (page_size=20; see INTERPRO_API note).
+        # Bound the walk so a provider loop cannot hang the request.
+        for _page in range(25):
+            if not url:
+                break
+            r = await _get_json_with_retry(client, url)
+            if r.status_code == 404:
+                return {"uniprot_accession": accession, "sequence_length": 0, "domains": []}
+            r.raise_for_status()
+            data = r.json()
+            results.extend(data.get("results", []))
+            url = data.get("next")
 
     domains: list[dict] = []
     seq_len = 0
 
-    for result in data.get("results", []):
+    for result in results:
         entry = result.get("metadata", {})
         db = entry.get("source_database", "").upper()
         acc = entry.get("accession", "")

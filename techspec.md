@@ -92,8 +92,10 @@ bioai-platform/backend/
 │   │   ├── auth.py                # get_user_id / require_user_id (Supabase JWT),
 │   │   │                          #   X-API-Key auth (SHA-256 hashed keys)
 │   │   ├── supabase.py            # get_supabase() service-role client (+ get_client alias)
-│   │   ├── cache.py               # Redis wrapper, @ttl_cache, cache stats (optional Redis)
-│   │   ├── artifact_storage.py    # Large-result offload to Supabase Storage (public bucket)
+│   │   ├── cache.py               # Cache layer: Upstash REST / Redis / in-process TTL
+│   │   ├── job_events.py          # Append-only job event log (fail-open)
+│   │   ├── method_vectors.py      # Local TF-IDF method search/recommendations
+│   │   ├── artifact_storage.py    # Large-result offload to private Supabase Storage bucket
 │   │   ├── audit_engine.py        # Usage/audit event capture
 │   │   ├── export.py              # PDF/JSON report generation (reportlab)
 │   │   ├── ncbi_service.py        # NCBI Entrez fetch/search (@ttl_cache)
@@ -178,7 +180,11 @@ SENTRY_DSN=
 
 NCBI_EMAIL=                       # required by NCBI Entrez policy
 NCBI_API_KEY=                     # optional, raises rate ceiling to 10 req/s
-REDIS_URL=                        # optional — caching silently disabled if unreachable
+REDIS_URL=                        # optional — Redis cache if set+reachable
+UPSTASH_REDIS_REST_URL=           # optional — Upstash Redis REST cache (free tier)
+UPSTASH_REDIS_REST_TOKEN=         # optional — pair with the URL above; without either,
+                                  # a bounded in-process TTL cache serves, labelled
+                                  # cache_provider=in-process-ttl in /health
 
 CORS_ORIGIN=https://bio-nexus-ebon.vercel.app
 ENVIRONMENT=development
@@ -365,7 +371,12 @@ Errors carry `request_id` (from `RequestIDMiddleware`) so support can correlate 
 - Space: `Samad14/bio-nexus-api` (SDK docker, `app_port: 7860`); Dockerfile installs OpenMM, RDKit, and pre-compiled PhyML from bioconda.
 - Env vars set as Space secrets.
 
-### Data — Supabase
-- Single project; RLS enabled; migrations in `bioai-platform/supabase/migrations/` (run via `supabase db push`).
-- Large artifacts offloaded to a Supabase Storage bucket (`services/artifact_storage.py`) with `storage_url` recorded on `docking_jobs`, `sequencing_jobs`, `jobs`.
-- Redis optional; if `REDIS_URL` is unreachable, `@ttl_cache` degrades to no-op and the app still works.
+### Data — polyglot persistence (docs/DATABASE_ARCHITECTURE.md)
+- Single Supabase project is the Postgres system of record (users, jobs, API keys, queue); migrations in `supabase/migrations/` (paste into the Supabase SQL Editor; idempotent/guarded). Backend uses the service-role client, so owner predicates live in every query. New tables ship RLS-enabled service-role-only; the open advisor warning about a public table is a separate named follow-up, not fixed blindly.
+- Documents: per-tool params/results in JSONB (`jobs.result`/`context_json`, queue payload/result) with GIN `jsonb_path_ops` indexes — the MongoDB workload without a second database.
+- Search: `GET /api/jobs/search` — Postgres FTS (`search_tsv` GIN) + pg_trgm fuzzy via `search_jobs_fuzzy` RPC after migration `20261227220000_polyglot_persistence.sql`; owner-scoped ILIKE fallback, provider labelled, until then. No Elasticsearch cluster at this scale.
+- Events: append-only `job_events` (time-series workload; Cassandra rejected at this write volume), fail-open emission, `prune_job_events(90)` retention.
+- Vectors: method search/recommendation (`/api/tools/search`, `/api/tools/{id}/similar`) on deterministic local TF-IDF, provider `local-tfidf`; pgvector-ready `method_embeddings` table deliberately unpopulated until a real embedding model is chosen.
+- Large artifacts offloaded to private Supabase Storage buckets (`services/artifact_storage.py`, RNA-seq `rnaseq-artifacts`) with `storage_url`/manifest recorded on the row; RNA-seq results expire after 24 h.
+- Cache: `app/services/cache.py` — Upstash Redis REST (`UPSTASH_REDIS_REST_URL`/`TOKEN`) or `REDIS_URL` when configured, else bounded in-process TTL (512 entries/32 MiB); all operations fail open; provider labelled in `/health` and cache-stats. GEO series metadata (15-min TTL) uses this layer; the GEO prepared matrix cache stays in-process by design.
+- Queue: Postgres-backed (`rnaseq_expression_queue`, SKIP LOCKED claims with leases), not a separate broker.

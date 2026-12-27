@@ -368,6 +368,21 @@ async def start_prepare_job(selection: AutomaticSelection, request: Request):
         job['state'] = 'done'
         job['stage'] = 'completed'
         job['finished_at'] = time.monotonic()
+        # Append-only metrics event (fail-open; no-op until the job_events
+        # migration is run). Accession/status/duration only — no user data.
+        try:
+            from app.services.job_events import emit_job_event
+            result = job.get('result') or {}
+            await run_in_threadpool(
+                emit_job_event, 'geo_prepare_completed',
+                job_id=job_id, source='geo_search',
+                payload={'accession': job['accession'],
+                         'status': result.get('status'),
+                         'samples': result.get('samples'),
+                         'duration_seconds': round(
+                             job['finished_at'] - job['started_at'], 1)})
+        except Exception:
+            pass
 
     asyncio.create_task(work())
     return {'job_id': job_id, 'state': 'running', 'stage': job['stage'],

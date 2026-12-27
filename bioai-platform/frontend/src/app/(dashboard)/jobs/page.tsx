@@ -4,8 +4,8 @@ import { useEffect, useState, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
 import { fadeUp, stagger, cardHover } from '@/lib/animations';
-import { CircleNotch as LoaderCircle, Dna, FileText, Clock, CheckCircle, XCircle, Plus, CaretRight as ChevronRight, Trash } from '@phosphor-icons/react';
-import { getJobs, deleteJob } from '@/lib/api';
+import { CircleNotch as LoaderCircle, Dna, FileText, Clock, CheckCircle, XCircle, Plus, CaretRight as ChevronRight, Trash, MagnifyingGlass as Search, X } from '@phosphor-icons/react';
+import { getJobs, deleteJob, searchJobs } from '@/lib/api';
 import toast from 'react-hot-toast';
 import { useAuth } from '@/contexts/auth';
 import type { JobStatus } from '@/types/pipeline';
@@ -36,6 +36,10 @@ export default function JobsPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [filter, setFilter]   = useState<FilterTab>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<JobStatus[] | null>(null);
+  const [searchProvider, setSearchProvider] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
 
   const loadJobs = useCallback(() => {
     setLoading(true);
@@ -63,15 +67,39 @@ export default function JobsPage() {
   const handleDelete = useCallback(async (job: JobStatus) => {
     if (!confirm('Delete this job from your history? This cannot be undone.')) return;
     const previous = jobs;
+    const previousSearch = searchResults;
     setJobs((current) => current.filter((item) => item.id !== job.id));
+    setSearchResults((current) => current ? current.filter((item) => item.id !== job.id) : current);
     try {
       await deleteJob(job.id);
       toast.success('Job deleted');
     } catch {
       setJobs(previous);
+      setSearchResults(previousSearch);
       toast.error('Could not delete this job. It has been restored.');
     }
-  }, [jobs]);
+  }, [jobs, searchResults]);
+
+  const runSearch = useCallback(async () => {
+    const query = searchQuery.trim();
+    if (!query) { setSearchResults(null); setSearchProvider(null); return; }
+    setSearching(true);
+    try {
+      const result = await searchJobs(query);
+      setSearchResults(result.jobs);
+      setSearchProvider(result.provider);
+    } catch {
+      toast.error('Job search failed. Your full job list is unchanged.');
+    } finally {
+      setSearching(false);
+    }
+  }, [searchQuery]);
+
+  const clearSearch = useCallback(() => {
+    setSearchQuery('');
+    setSearchResults(null);
+    setSearchProvider(null);
+  }, []);
 
   const counts = useMemo(() => ({
     all:      jobs.length,
@@ -80,11 +108,12 @@ export default function JobsPage() {
     failed:   jobs.filter(j => j.status === 'failed').length,
   }), [jobs]);
 
+  const displayed = searchResults ?? jobs;
   const filtered = useMemo(() => {
-    if (filter === 'all')      return jobs;
-    if (filter === 'active')   return jobs.filter(j => ACTIVE_STATUSES.includes(j.status));
-    return jobs.filter(j => j.status === filter);
-  }, [jobs, filter]);
+    if (filter === 'all')      return displayed;
+    if (filter === 'active')   return displayed.filter(j => ACTIVE_STATUSES.includes(j.status));
+    return displayed.filter(j => j.status === filter);
+  }, [displayed, filter]);
 
   if (loading) return (
     <div className="flex items-center justify-center py-20">
@@ -151,6 +180,41 @@ export default function JobsPage() {
         }
       />
 
+      {/* History search: Postgres full-text + fuzzy when migrated, labelled
+          ILIKE fallback until then (provider shown after searching). */}
+      <form
+        className="flex max-w-full items-center gap-2"
+        onSubmit={(event) => { event.preventDefault(); void runSearch(); }}
+      >
+        <label className="flex flex-1 min-w-0 items-center gap-2 glass-card rounded-xl px-3 py-2">
+          <Search className="w-4 h-4 shrink-0 text-text-muted" aria-hidden="true" />
+          <span className="sr-only">Search your jobs</span>
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(event) => setSearchQuery(event.target.value)}
+            placeholder="Search your jobs by tool or query…"
+            className="w-full min-w-0 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted"
+          />
+        </label>
+        <button type="submit" disabled={searching} className="btn-critical text-sm shrink-0 disabled:opacity-60">
+          {searching ? 'Searching…' : 'Search'}
+        </button>
+        {searchResults !== null && (
+          <button type="button" onClick={clearSearch} className="flex shrink-0 items-center gap-1 rounded-xl border border-glass-border px-3 py-2 text-sm text-text-muted hover:text-text-primary transition">
+            <X className="w-4 h-4" /> Clear
+          </button>
+        )}
+      </form>
+      {searchResults !== null && (
+        <p className="text-xs text-text-muted" aria-live="polite">
+          {searchResults.length} match{searchResults.length === 1 ? '' : 'es'} for “{searchQuery.trim()}”
+          {searchProvider === 'postgres-fts+pg_trgm'
+            ? ' · full-text + fuzzy search'
+            : ' · basic text search (fuzzy search activates after the database migration)'}
+        </p>
+      )}
+
       {/* Filter tabs */}
       <div className="flex max-w-full items-center gap-1 overflow-x-auto p-1 glass-card w-fit rounded-xl">
         {TABS.map(tab => (
@@ -177,7 +241,7 @@ export default function JobsPage() {
 
       {filtered.length === 0 ? (
         <div className="glass-card p-10 text-center">
-          <p className="text-sm text-text-muted">No {filter} jobs.</p>
+          <p className="text-sm text-text-muted">{searchResults !== null ? 'No jobs match that search.' : `No ${filter} jobs.`}</p>
         </div>
       ) : (
         <motion.div variants={stagger} animate="show" className="space-y-2">

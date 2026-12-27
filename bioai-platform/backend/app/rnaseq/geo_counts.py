@@ -12,8 +12,6 @@ from dataclasses import dataclass
 from urllib.parse import urljoin, urlencode, urlparse, parse_qs, quote
 import shlex
 import tarfile
-import copy
-import time
 
 import httpx
 from app.ngs.assays import SMALL_RNA_PATTERN, SMALL_RNA_GUIDANCE
@@ -63,9 +61,12 @@ def normalize_accession(raw: object) -> str | None:
             return match.group(1).upper()
     return None
 
-_SERIES_CACHE: dict[str, tuple[float, dict]] = {}
-_SERIES_CACHE_TTL = 900.0
-_SERIES_CACHE_MAX = 32
+# Series metadata is cached through the shared cache layer
+# (app.services.cache): Upstash/Redis when configured, otherwise the bounded
+# in-process TTL store. The prepared-result cache in routers/geo_search.py
+# stays in-process by design: it holds the parsed count matrix object, which
+# is large and not JSON-serialised into a remote cache.
+_SERIES_CACHE_TTL = 900
 
 
 def count_file_issue(filename: str) -> str | None:
@@ -595,15 +596,18 @@ async def fetch_series(client: httpx.AsyncClient, accession: str) -> dict:
     # Cache only real network clients; injected/mock transports (tests,
     # previews with canned payloads) must always see their own responses.
     cacheable = type(getattr(client, '_transport', None)).__name__ == 'AsyncHTTPTransport'
-    now = time.monotonic()
-    cached = _SERIES_CACHE.get(normalized) if cacheable else None
-    if cached and cached[0] > now:
-        return copy.deepcopy(cached[1])
+    cache_key = f"geo:series:{normalized}"
+    if cacheable:
+        from app.services.cache import cache_get_json
+        cached = cache_get_json(cache_key)
+        if isinstance(cached, dict) and cached.get('accession') == normalized:
+            return cached
     result = await _fetch_series_uncached(client, normalized)
     if cacheable:
-        if len(_SERIES_CACHE) >= _SERIES_CACHE_MAX:
-            _SERIES_CACHE.pop(min(_SERIES_CACHE, key=lambda k: _SERIES_CACHE[k][0]), None)
-        _SERIES_CACHE[normalized] = (now + _SERIES_CACHE_TTL, copy.deepcopy(result))
+        from app.services.cache import cache_set_json
+        # Fail-open: a non-serialisable or oversized payload simply is not
+        # cached; the fetched result is returned either way.
+        cache_set_json(cache_key, result, ttl=_SERIES_CACHE_TTL)
     return result
 
 

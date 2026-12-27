@@ -267,6 +267,13 @@ async def health():
     """Minimal public liveness response."""
     result = {"status": "ok", "version": "0.2.0"}
     try:
+        from app.services.cache import cache_provider
+        # Provider label only (no URLs/keys): which cache actually serves
+        # this instance — upstash-redis-rest, redis, or in-process-ttl.
+        result["cache_provider"] = cache_provider()
+    except Exception:
+        result["cache_provider"] = "unknown"
+    try:
         revision = Path(__file__).with_name(".source-revision").read_text().strip()
     except OSError:
         revision = ""

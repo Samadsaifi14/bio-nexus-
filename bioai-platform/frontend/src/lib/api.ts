@@ -195,6 +195,11 @@ export async function getJobs(): Promise<JobStatus[]> {
   return res.data.jobs || [];
 }
 
+export async function searchJobs(query: string): Promise<{ jobs: JobStatus[]; provider: string }> {
+  const res = await api.get('/api/jobs/search', { params: { q: query } });
+  return { jobs: res.data.jobs || [], provider: res.data.provider || 'unknown' };
+}
+
 export async function getJobCount(): Promise<{ count: number; limit: number; remaining: number; total: number }> {
   const res = await api.get('/api/jobs/count');
   return res.data;

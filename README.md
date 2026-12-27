@@ -78,7 +78,7 @@ Paste sequence → press Run → read one page that explains everything.    (Bio
 - **Jobs & sharing** — persistent job history, token-based share links, PDF/JSON report export
 - **Accounts** — guest → Google account upgrade with zero data migration
 - **API keys** — `sk_bio_` scoped keys with `X-API-Key` auth
-- **Caching & monitoring** — Redis-backed `@ttl_cache`, `from_cache` flags, `/api/admin/cache-stats`, Sentry
+- **Caching & monitoring** — polyglot persistence sized honestly (see [`docs/DATABASE_ARCHITECTURE.md`](docs/DATABASE_ARCHITECTURE.md)): Postgres ACID system of record, JSONB documents, Postgres full-text + pg_trgm fuzzy job search (ILIKE fallback until the migration runs), append-only `job_events`, local TF-IDF method search/recommendations with a pgvector-ready schema, Supabase Storage artifacts, Postgres-backed job queue, and a cache layer that uses Upstash Redis REST / `REDIS_URL` when configured and a bounded, labelled in-process TTL cache otherwise (`cache_provider` in `/health`, `from_cache` flags, `/api/admin/cache-stats`), Sentry
 - **Learning** — `/learn` documentation, glossary, inline help popovers, first-run tutorial
 
 ## Pipeline architecture
@@ -90,7 +90,7 @@ User input (sequence / FASTQ / SMILES / PDB ID)
 Pipeline selector — "What do you have?" → "What do you want to know?"
         │
         ▼
-Pipeline engine — task DAG · async workers · Redis · job status polling
+Pipeline engine — task DAG · async workers · Postgres-backed queue · job status polling
         │
         ├── BLAST (EBI)          ├── MSA / Phylo / Domains
         ├── UniProt              ├── Pathway enrichment
@@ -112,7 +112,7 @@ Unified result page — one URL · shareable · exportable (PDF/JSON)
 ```
 ├── bioai-platform/
 │   ├── frontend/          # Next.js + TypeScript + Tailwind (dual-theme token system)
-│   └── backend/           # FastAPI · async workers · Supabase · Redis · OpenMM · RDKit
+│   └── backend/           # FastAPI · async workers · Supabase · cache layer · OpenMM · RDKit
 ├── bio-nexus/phase0/      # Student validation / outreach playbooks
 ├── MASTER_PLAN.md         # Product master plan (v4.0) — status of every phase
 ├── BioFlow_AI_PRD.md      # Product requirements (v3.0) — feature specs + roadmap
@@ -127,7 +127,7 @@ Unified result page — one URL · shareable · exportable (PDF/JSON)
 
 - **Frontend** — Next.js 16.3.8 (App Router), React 19.2, TypeScript 5.7, Tailwind CSS 3.4, Phosphor icons, Three.js, Framer Motion, GSAP, Lenis, Recharts, IGV.js, Mol*/3Dmol.js viewers
 - **Backend** — FastAPI, Uvicorn, async/thread + durable workers, LiteLLM, Biopython ≥1.80, OpenMM ≥8, RDKit 2026.9.1, NumPy, Primer3, OpenBabel, PyMOL, reportlab
-- **Data** — Supabase (auth + storage), Redis (cache/queue), external APIs: EMBL-EBI, NCBI, UniProt, RCSB PDB, AlphaFold DB, InterProScan, Reactome, KEGG, PubChem
+- **Data** — Supabase Postgres (ACID + JSONB + FTS/pg_trgm search + event log + queue) and Storage artifacts, Redis-compatible cache layer with in-process TTL fallback, local TF-IDF method vectors (pgvector-ready), external APIs: EMBL-EBI, NCBI, UniProt, RCSB PDB, AlphaFold DB, InterProScan, Reactome, KEGG, PubChem
 
 ## Getting started
 
@@ -241,6 +241,15 @@ Supabase SQL Editor), public caching only for static catalogs (job data is
 `private, no-store`), lazy-loaded 3D viewer/charts/result images, and
 optimistic delete/API-key-revoke with rollback. Detail and measured bundle
 numbers: [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
+
+Database workloads are matched to store types without running extra
+clusters for show — relational/ACID, JSONB documents, full-text + fuzzy
+search, append-only events, TF-IDF vectors, object-storage artifacts,
+Postgres queue, and a Redis-compatible cache with labelled in-process
+fallback. Design, rejected alternatives, and the optional migration
+(`supabase/migrations/20261227220000_polyglot_persistence.sql`, run once in
+the Supabase SQL Editor; search/event features degrade honestly until then):
+[`docs/DATABASE_ARCHITECTURE.md`](docs/DATABASE_ARCHITECTURE.md).
 
 ## Contributing
 

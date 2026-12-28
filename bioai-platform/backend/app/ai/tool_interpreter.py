@@ -241,10 +241,7 @@ async def interpret_tool_result(tool_name: str, result: dict) -> dict | None:
     )
 
     try:
-        from app.ai.interpreter import _get_acompletion
-        acompletion = _get_acompletion()
-        if acompletion is None:
-            return None
+        from app.ai.interpreter import _complete_text
 
         candidates = llm_client.get_all_candidates()
         if not candidates:
@@ -254,18 +251,12 @@ async def interpret_tool_result(tool_name: str, result: dict) -> dict | None:
         for candidate in candidates:
             for attempt in range(2):
                 try:
-                    response = await acompletion(
-                        model=candidate["model"],
-                        messages=[
-                            {"role": "system", "content": system_prompt},
-                            {"role": "user", "content": user_prompt},
-                        ],
-                        max_tokens=2000,
-                        temperature=0.3,
-                        timeout=60,
-                        api_key=candidate["api_key"],
-                    )
-                    response_text = response.choices[0].message.content or ""
+                    response_text = await _complete_text(
+                        candidate,
+                        [{"role": "system", "content": system_prompt},
+                         {"role": "user", "content": user_prompt}],
+                        max_tokens=2000, temperature=0.3, timeout=60,
+                        json_mode=True)
                     if not response_text:
                         # Empty reply is a failed attempt, not "unavailable" —
                         # a flaky provider may succeed on retry/with a backup.

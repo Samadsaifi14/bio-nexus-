@@ -166,12 +166,11 @@ def _headline(context: dict, findings: list[dict]) -> str:
 async def _polish_with_llm(headline: str, summary_parts: list[str]) -> str | None:
     """Best-effort LLM rewrite of the headline+summary. Returns None on failure."""
     try:
-        from app.ai.interpreter import _get_acompletion
+        from app.ai.interpreter import _complete_text
         from app.ai import llm_client
 
-        acompletion = _get_acompletion()
         candidates = llm_client.get_all_candidates()
-        if acompletion is None or not candidates:
+        if not candidates:
             return None
 
         prompt = (
@@ -180,15 +179,9 @@ async def _polish_with_llm(headline: str, summary_parts: list[str]) -> str | Non
             f"Headline: {headline}\nFindings:\n- " + "\n- ".join(summary_parts)
         )
         candidate = candidates[0]
-        response = await acompletion(
-            model=candidate["model"],
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0.3,
-            max_tokens=1000,
-            timeout=20,
-            api_key=candidate["api_key"],
-        )
-        text = response.choices[0].message.content if response.choices else ""
+        text = await _complete_text(
+            candidate, [{"role": "user", "content": prompt}],
+            temperature=0.3, max_tokens=1000, timeout=20)
         return text.strip() or None
     except Exception as exc:
         logger.info("Synthesis LLM polish skipped: %s", exc)

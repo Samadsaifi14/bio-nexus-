@@ -762,27 +762,23 @@ class ExplainRequest(BaseModel):
 
 
 async def _llm_json(prompt: str) -> dict | None:
-    """One structured-JSON LLM call via existing LiteLLM fallback infra.
+    """One structured-JSON LLM call: direct Gemini REST primary, LiteLLM fallback.
 
     Returns None when no provider is configured/reachable — callers turn
     that into an honest unavailable state; statistics stand alone.
+    Citation validation of the parsed reply stays with the callers.
     """
-    from app.ai.interpreter import _get_acompletion
+    from app.ai.interpreter import _complete_text
     from app.ai.llm_client import llm_client
-    acompletion = _get_acompletion()
-    if acompletion is None:
-        return None
     candidates = llm_client.get_all_candidates()
     if not candidates:
         return None
     for candidate in candidates:
         try:
-            response = await acompletion(
-                model=candidate["model"],
-                messages=[{"role": "user", "content": prompt}],
+            text = (await _complete_text(
+                candidate, [{"role": "user", "content": prompt}],
                 temperature=0.2, max_tokens=2000, timeout=60,
-                api_key=candidate["api_key"])
-            text = (response.choices[0].message.content or "").strip()
+                json_mode=True)).strip()
             if text.startswith("```"):
                 text = text.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
             parsed = _json.loads(text)
@@ -792,7 +788,6 @@ async def _llm_json(prompt: str) -> dict | None:
         except Exception as exc:  # provider failure -> try next, then honest None
             _phase2_log.warning("Phase2 LLM provider %s failed: %s", candidate["name"], exc)
     return None
-
 
 @router.post('/explain')
 async def explain_geo_results(request: ExplainRequest, user_id: str = Depends(require_user_id)):

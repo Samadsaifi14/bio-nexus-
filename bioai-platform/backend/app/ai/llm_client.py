@@ -25,7 +25,11 @@ class LLMClient:
         if self.api_key:
             name = "gemini" if ("gemini/" in self.model or "gemini-" in self.model) else "groq"
             providers.append({"model": self.model, "api_key": self.api_key, "name": name})
-        if self.fallback_key:
+        if self.fallback_key and not any(
+                p["model"] == self.fallback_model and p["api_key"] == self.fallback_key
+                for p in providers):
+            # Primary and fallback are the same Gemini model/key by default;
+            # listing it twice only doubles the wait when the provider is down.
             providers.append({"model": self.fallback_model, "api_key": self.fallback_key, "name": "gemini"})
         return providers
 

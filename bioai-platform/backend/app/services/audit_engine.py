@@ -47,22 +47,19 @@ def run_audit(session_id: str, triggered_by: str | None = None) -> None:
         return
 
     try:
-        import litellm
-        response = litellm.completion(
-            model=AUDIT_MODEL,
-            messages=[{
-                "role": "user",
-                "content": ANALYSIS_PROMPT.format(
-                    events_json=json.dumps(events, indent=2, default=str)
-                ),
-            }],
-            max_tokens=1000,
-            temperature=0.1,
-            api_key=settings.GOOGLE_API_KEY,
-            timeout=15,
-        )
+        # Direct Gemini REST primary, LiteLLM fallback (see interpreter).
+        import asyncio
 
-        raw = response.choices[0].message.content.strip()
+        from app.ai.interpreter import _complete_text
+
+        raw = asyncio.run(_complete_text(
+            {"model": AUDIT_MODEL, "api_key": settings.GOOGLE_API_KEY,
+             "name": "gemini"},
+            [{"role": "user",
+              "content": ANALYSIS_PROMPT.format(
+                  events_json=json.dumps(events, indent=2, default=str))}],
+            max_tokens=1000, temperature=0.1, timeout=15,
+            json_mode=True)).strip()
 
         # Strip markdown code fences if present
         if raw.startswith("```"):

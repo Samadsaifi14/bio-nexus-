@@ -312,7 +312,7 @@ External calls live in `app/tools/*` and `app/services/*` as thin clients (httpx
 | AutoDock Vina | `tools/docking.py` | local subprocess; parses 1.2.7 log (RMSD l.b./u.b., version, seed) |
 | OpenMM | `tools/md_sim.py` | implicit-solvent MD; validated ff×solvent matrix |
 | RDKit | `tools/admet.py` | in-process descriptor computation |
-| LiteLLM | `ai/llm_client.py` | Google Gemini (`gemini/gemini-3.5-flash-lite` default, `DEFAULT_MODEL` env override) → explicitly configured `PRO_MODEL` backup; only configured providers are added |
+| Gemini REST + LiteLLM | `ai/interpreter.py` `_complete_text`, `ai/llm_client.py` | Google Gemini (`gemini/gemini-3.5-flash-lite` default, `DEFAULT_MODEL` env override) via direct generativelanguage `generateContent` primary (`x-goog-api-key` header, JSON mode for structured replies) with LiteLLM fallback for the same candidate, then explicitly configured `PRO_MODEL` backup; only configured providers are added, duplicate primary/fallback candidates are de-duplicated. Direct REST is primary because new-format Google keys work there (NutriScan live proof) while the LiteLLM route returned unavailable for NGS explain/suggest-groups |
 
 ### AI fallback chain (`ai/llm_client.py`)
 

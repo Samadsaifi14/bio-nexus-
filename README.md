@@ -73,7 +73,7 @@ Paste sequence → press Run → read one page that explains everything.    (Bio
 - **ANN + explainable AI (XAI)** — gated NumPy neural network for user-supplied labelled tabular data at `POST /api/ann-xai/classify`, with leakage-controlled cross-validation, held-out metrics against baselines, permutation importance, and integrated gradients. The first frontend panel ships inside the RNA-seq workflow (disease/condition classifier, above); the API remains available for other labelled data. It refuses too-small/invalid data and is not biologically or clinically validated. See [`docs/ANN_XAI.md`](docs/ANN_XAI.md). ADMET remains RDKit descriptors plus rule/empirical models — it is not an ANN prediction.
 
 ### Platform
-- **AI interpretation** — LiteLLM with model fallback chain (Groq → Gemini → Ollama); honest visible banner when an upstream model fails
+- **AI interpretation** — LiteLLM via Google Gemini (`gemini/gemini-3.5-flash-lite` by default, overridable with the `DEFAULT_MODEL` env var; an explicitly set `PRO_MODEL` is tried as a backup); honest visible banner / unavailable state when no provider is configured or reachable
 - **Pipeline wizard** — one 8-step run: BLAST → UniProt → MSA → Phylo → Domains → Pathway → AlphaFold → AI, with progressive reveal
 - **Jobs & sharing** — persistent job history, token-based share links, PDF/JSON report export
 - **Accounts** — guest → Google account upgrade with zero data migration
@@ -192,8 +192,9 @@ The interactive equivalents live in the frontend under `/analyze/*`.
 - ANN+XAI trains per-request on labelled data only (RNA-seq panel or API); there is no pretrained model and no biological/clinical validation. The RNA-seq classifier predicts same-study labels only.
 - MD simulation uses OpenMM implicit solvent — fast and useful for teaching,
   not a substitute for explicit-solvent production runs.
-- AI interpretation depends on third-party model availability (Groq, Gemini,
-  Ollama); when every provider fails, results still render with a visible
+- AI interpretation depends on third-party model availability (Google
+  Gemini by default); when no provider is configured or every provider
+  fails, results still render with a visible
   notice instead of a fabricated summary.
 - Docking runs on CPU; exhaustiveness above 64 is capped by the API.
 - Guest sessions share a quota pool until upgraded to an account.

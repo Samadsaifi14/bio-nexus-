@@ -6,7 +6,8 @@ from app.config import settings
 
 logger = logging.getLogger(__name__)
 
-AUDIT_MODEL = "gemini/gemini-3.6-flash"
+# Same default as the interpretation client; DEFAULT_MODEL env overrides both.
+AUDIT_MODEL = settings.DEFAULT_MODEL or "gemini/gemini-3.5-flash-lite"
 
 ANALYSIS_PROMPT = """
 You are an intelligent observability engine for BioNexus, a bioinformatics SaaS platform.

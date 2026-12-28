@@ -109,7 +109,7 @@ bioai-platform/backend/
 │   │   ├── function_predict.py · sequencing.py
 │   │   ├── base.py · registration.py
 │   ├── ai/
-│   │   ├── interpreter.py · llm_client.py (Groq → Gemini fallback chain) · prompts.py
+│   │   ├── interpreter.py · llm_client.py (Gemini default model, env-overridable) · prompts.py
 │   ├── pipeline/                  # assembler.py, registry.py, definitions/protein_analysis.py
 │   ├── workers/pipeline_worker.py # process_job(): runs `jobs`-table pipelines (heartbeat, live status PATCH)
 │   ├── integrations/ncbi/         # blast.py (submit/poll), parser.py
@@ -188,8 +188,8 @@ UPSTASH_REDIS_REST_TOKEN=         # optional — pair with the URL above; withou
 
 CORS_ORIGIN=https://bio-nexus-ebon.vercel.app
 ENVIRONMENT=development
-DEFAULT_MODEL=groq/llama-3.3-70b-versatile
-PRO_MODEL=claude-sonnet-4-20250514
+DEFAULT_MODEL=gemini/gemini-3.5-flash-lite   # optional; this is the code default
+PRO_MODEL=                        # optional backup model; only used when explicitly set
 DEMO_MODE=false
 ```
 
@@ -312,15 +312,19 @@ External calls live in `app/tools/*` and `app/services/*` as thin clients (httpx
 | AutoDock Vina | `tools/docking.py` | local subprocess; parses 1.2.7 log (RMSD l.b./u.b., version, seed) |
 | OpenMM | `tools/md_sim.py` | implicit-solvent MD; validated ff×solvent matrix |
 | RDKit | `tools/admet.py` | in-process descriptor computation |
-| LiteLLM | `ai/llm_client.py` | Groq (primary) → Gemini (fallback) → pro model; only configured providers are added |
+| LiteLLM | `ai/llm_client.py` | Google Gemini (`gemini/gemini-3.5-flash-lite` default, `DEFAULT_MODEL` env override) → explicitly configured `PRO_MODEL` backup; only configured providers are added |
 
 ### AI fallback chain (`ai/llm_client.py`)
 
 ```
 provider list (in order):
-  groq/{DEFAULT_MODEL}          if GROQ_API_KEY set
-  gemini/gemini-2.0-flash       if GOOGLE_API_KEY set
-  pro model (claude-sonnet-4)   via Google key, for pro prompts
+  {DEFAULT_MODEL}               if GOOGLE_API_KEY set
+                                (code default gemini/gemini-3.5-flash-lite;
+                                 DEFAULT_MODEL env var overrides it)
+  gemini/gemini-3.5-flash-lite  fallback entry, if GOOGLE_API_KEY set
+  {PRO_MODEL}                   backup, only if PRO_MODEL is explicitly
+                                set in the environment (never the built-in
+                                default, which is not a Gemini model)
 ```
 On provider failure the client advances to the next configured model. If none succeed the endpoint returns an honest error the UI surfaces as a visible banner — never fabricated analysis.
 

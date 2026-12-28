@@ -13,8 +13,8 @@ class LLMClient:
         # possible secondary when it is un-restricted again.
         self.api_key = settings.GOOGLE_API_KEY
         self.fallback_key = settings.GOOGLE_API_KEY
-        self.model = settings.DEFAULT_MODEL or "gemini/gemini-3.6-flash"
-        self.fallback_model = "gemini/gemini-3.6-flash"
+        self.model = settings.DEFAULT_MODEL or "gemini/gemini-3.5-flash-lite"
+        self.fallback_model = "gemini/gemini-3.5-flash-lite"
         self.pro_model = settings.PRO_MODEL
 
     def has_api_key(self) -> bool:

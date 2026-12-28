@@ -32,7 +32,7 @@ class Settings:
     UNIPROT_BASE_URL: str = "https://rest.uniprot.org/uniprotkb"
     ALPHAFOLD_DB_URL: str = "https://alphafold.ebi.ac.uk/api/prediction"
     DAILY_LIMIT: int = 50
-    DEFAULT_MODEL: str = os.getenv("DEFAULT_MODEL", "gemini/gemini-3.6-flash")
+    DEFAULT_MODEL: str = os.getenv("DEFAULT_MODEL", "gemini/gemini-3.5-flash-lite")
     PRO_MODEL: str = os.getenv("PRO_MODEL", "claude-sonnet-4-20250514")
     NCBI_EMAIL: str = os.getenv("NCBI_EMAIL", "bioflow@example.com")
     NCBI_API_KEY: str = os.getenv("NCBI_API_KEY", "")

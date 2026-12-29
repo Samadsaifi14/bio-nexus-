@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { CircleNotch } from '@phosphor-icons/react';
 import { ensureGuestSession, longApi } from '@/lib/api';
+import type { ClassifierSummary } from './ClinicAiResultPage';
 
 /**
  * Disease/condition classifier panel inside the RNA-seq workflow.
@@ -58,11 +59,13 @@ export default function DiseaseClassifierPanel({
   groups,
   confirmed,
   onTopGenes,
+  onSummary,
 }: {
   selection: ClassifierSelection;
   groups?: { name: string; samples: number }[];
   confirmed: boolean;
   onTopGenes?: (genes: { symbol: string; entrez?: string; importance: number }[]) => void;
+  onSummary?: (summary: ClassifierSummary | null) => void;
 }) {
   const [state, setState] = useState<'idle' | 'running' | 'refused' | 'done' | 'error'>('idle');
   const [result, setResult] = useState<ClassifierResult | null>(null);
@@ -94,6 +97,23 @@ export default function DiseaseClassifierPanel({
   }
 
   const heldOut = result?.results?.held_out_test;
+  useEffect(() => {
+    if (!result) { onSummary?.(null); return; }
+    if (result.status === 'FAILED') {
+      onSummary?.({ state: 'refused', message: result.validation?.reason });
+      return;
+    }
+    const held = result.results?.held_out_test;
+    if (held) onSummary?.({
+      state: 'done',
+      balancedAccuracy: held.ann?.balanced_accuracy,
+      macroF1: held.ann?.macro_f1,
+      majorityBaseline: held.majority_class_baseline?.balanced_accuracy,
+      centroidBaseline: held.nearest_centroid_baseline?.balanced_accuracy,
+      beatsBaseline: held.ann_beats_best_baseline_balanced_accuracy,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result]);
   useEffect(() => {
     const features = result?.results?.explanations?.global_permutation_importance?.features ?? [];
     onTopGenes?.(features.slice(0, 10).map(f => ({

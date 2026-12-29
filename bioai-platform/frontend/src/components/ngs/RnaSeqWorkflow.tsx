@@ -11,6 +11,7 @@ import FastqDemoPanel from './FastqDemoPanel';
 import DiseaseClassifierPanel from './DiseaseClassifierPanel';
 import ExplanationReportPanel from './ExplanationReportPanel';
 import BiologicalInterpretationPanel, { type ClassifierTopGene } from './BiologicalInterpretationPanel';
+import ClinicAiResultPage, { type ClassifierSummary } from './ClinicAiResultPage';
 
 type Series = { accession: string; title: string };
 type Prepared = {
@@ -71,6 +72,8 @@ export default function RnaSeqWorkflow({ embedded = false }: { embedded?: boolea
   const [llmSuggestion, setLlmSuggestion] = useState('');
   const [cancelling, setCancelling] = useState(false);
   const [classifierTopGenes, setClassifierTopGenes] = useState<ClassifierTopGene[]>([]);
+  const [classifierSummary, setClassifierSummary] = useState<ClassifierSummary | null>(null);
+  const [clinicPageOpen, setClinicPageOpen] = useState(false);
   const [prepareElapsed, setPrepareElapsed] = useState(0);
   const [prepareStage, setPrepareStage] = useState('');
   const [lastAttempt, setLastAttempt] = useState<{ accession: string; filename?: string; groupKey?: string } | null>(null);
@@ -301,6 +304,7 @@ export default function RnaSeqWorkflow({ embedded = false }: { embedded?: boolea
       groups={prepared.groups}
       confirmed={groupsConfirmed}
       onTopGenes={setClassifierTopGenes}
+      onSummary={setClassifierSummary}
     />}
     {(busy || prepared?.status === 'ready' || jobId) && <section className="data-card space-y-4 p-5" aria-live="polite">
       <h2 className="font-semibold">Ten-step analysis</h2>
@@ -317,6 +321,7 @@ export default function RnaSeqWorkflow({ embedded = false }: { embedded?: boolea
       {(analysis || job?.state === 'SUCCEEDED') && <div className="flex flex-wrap gap-3">
         <button type="button" className="btn-primary" onClick={() => document.getElementById('expression-results')?.scrollIntoView({ behavior: 'smooth' })}>View results</button>
         <button type="button" className="btn-secondary" onClick={() => document.getElementById('biological-interpretation')?.scrollIntoView({ behavior: 'smooth' })}>What this means biologically</button>
+        {analysis && <button type="button" className="btn-secondary" onClick={() => setClinicPageOpen(true)}>Open clinic AI result page</button>}
       </div>}
       {job?.state === 'CANCELLING' && <p role="status" className="text-sm text-warn">Cancellation requested — the running R process is being stopped.</p>}
       {job?.state === 'EXPIRED' && <p role="status" className="text-sm text-warn">This temporary result has expired and was deleted. Re-run the study to regenerate it; GEO inputs are re-fetched by accession.</p>}
@@ -340,6 +345,23 @@ export default function RnaSeqWorkflow({ embedded = false }: { embedded?: boolea
       <button type="button" className="btn-primary" onClick={() => { const options = document.getElementById('rnaseq-enrichment-options') as HTMLDetailsElement | null; if (options) { options.open = true; options.scrollIntoView({ behavior: 'smooth' }); } }}>Open enrichment options</button>
     </section>}
     <div id="expression-results"><RnaSeqExpressionWorkspace externalResult={analysis} /></div>
+    {analysis && <section className="data-card space-y-3 p-5">
+      <h2 className="font-semibold">Clinic AI result page</h2>
+      <p className="text-sm leading-6 text-text-secondary">
+        One plain-language, clinic-style page for this run: key findings with numbers, key genes,
+        pathways, the classifier result, caveats, and an optional citation-validated AI summary.
+        Research use only — not a clinical diagnosis.
+      </p>
+      <button type="button" className="btn-primary" onClick={() => setClinicPageOpen(true)}>Open clinic AI result page</button>
+    </section>}
+    {analysis && clinicPageOpen && <ClinicAiResultPage
+      accession={selectedAccession || DEMO.accession}
+      analysis={analysis}
+      notModelled={prepared?.factors?.filter(f => !f.modelled).map(f => f.key)}
+      classifierTopGenes={classifierTopGenes}
+      classifierSummary={classifierSummary}
+      onClose={() => setClinicPageOpen(false)}
+    />}
     {analysis && <div id="biological-interpretation"><BiologicalInterpretationPanel analysis={analysis} notModelled={prepared?.factors?.filter(f => !f.modelled).map(f => f.key)} classifierTopGenes={classifierTopGenes} /></div>}
     {analysis && <ExplanationReportPanel accession={selectedAccession || DEMO.accession} analysis={analysis} />}
     <details id="rnaseq-advanced" className="data-card p-5"><summary className="cursor-pointer text-sm">{embedded ? 'Resume a saved analysis' : 'Advanced: recover a saved analysis or process raw sequencing reads'}</summary>

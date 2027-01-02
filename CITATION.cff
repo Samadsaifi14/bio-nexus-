@@ -1,0 +1,14 @@
+cff-version: 1.2.0
+message: "If you use OMVETRA, please cite it as below."
+title: "OMVETRA: Omics and Molecular workflows with Verifiable Evidence, Traceability and Reproducible Analysis"
+type: software
+authors:
+  - family-names: Saifi
+    given-names: Samad
+    affiliation: "Department of Computer Science, Jamia Millia Islamia, New Delhi, India"
+    orcid: "https://orcid.org/0009-0007-3765-850X"
+repository-code: "https://github.com/Samadsaifi14/bio-nexus-"
+url: "https://bio-nexus-ebon.vercel.app/"
+license: MIT
+version: "1.0.0"
+# doi: TO BE INSERTED AFTER ZENODO DEPOSIT

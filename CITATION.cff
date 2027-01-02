@@ -11,4 +11,8 @@ repository-code: "https://github.com/Samadsaifi14/bio-nexus-"
 url: "https://bio-nexus-ebon.vercel.app/"
 license: MIT
 version: "1.0.0"
-# doi: TO BE INSERTED AFTER ZENODO DEPOSIT
+doi: 10.5281/zenodo.25892548
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.25892547
+    description: Concept DOI (all versions)
